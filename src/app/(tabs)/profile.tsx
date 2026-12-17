@@ -1,0 +1,192 @@
+import { File, Paths } from 'expo-file-system';
+import * as Sharing from 'expo-sharing';
+import { Download, Trash2 } from 'lucide-react-native';
+import { useEffect, useMemo, useState } from 'react';
+import { Alert, View } from 'react-native';
+
+import { saveProfile, useAllData } from '@/data/store';
+import { exportAll, pendingSyncCount, wipeLocalData } from '@/db/db';
+import { useLive } from '@/db/live';
+import { progression, type AllData } from '@/domain/aggregate';
+import { dayKeyOf } from '@/domain/dates';
+import type { Profile } from '@/domain/types';
+import { getPermissionStatus, requestPermission, rescheduleAll } from '@/notifications/scheduler';
+import { Button, Card, Chip, Field, Header, ProgressBar, Row, Screen, SectionTitle, T } from '@/ui/components';
+import { space, useTheme, useThemePref } from '@/ui/theme';
+
+const HM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
+
+export default function ProfileScreen() {
+  const data = useAllData();
+  const [resetKey, setResetKey] = useState(0);
+  if (!data) return <Screen>{null}</Screen>;
+  // la clé force la réinitialisation du formulaire après un effacement des données
+  return <ProfileForm key={resetKey} data={data} onWiped={() => setResetKey((k) => k + 1)} />;
+}
+
+function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) {
+  const { c } = useTheme();
+  const pending = useLive(['sync_outbox'], pendingSyncCount);
+  const setThemePref = useThemePref((s) => s.setPref);
+  const [form, setForm] = useState<Profile>(data.profile);
+  const [perm, setPerm] = useState<'granted' | 'denied' | 'undetermined' | null>(null);
+  const [scheduled, setScheduled] = useState<number | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    void getPermissionStatus().then(setPerm);
+  }, []);
+
+  const prog = useMemo(() => progression(data, dayKeyOf(new Date())), [data]);
+
+  const errors = {
+    wake: !HM.test(form.wakeTime) ? 'HH:MM' : null,
+    sleep: !HM.test(form.sleepTime) ? 'HH:MM' : null,
+    quietStart: form.quietStart && !HM.test(form.quietStart) ? 'HH:MM' : null,
+    quietEnd: form.quietEnd && !HM.test(form.quietEnd) ? 'HH:MM' : null,
+    max: !(form.maxNotifsPerDay >= 0 && form.maxNotifsPerDay <= 50) ? '0 à 50' : null,
+    buffer: !(form.defaultBufferMin >= 0 && form.defaultBufferMin <= 60) ? '0 à 60' : null,
+  };
+  const valid = Object.values(errors).every((e) => !e);
+  const dirty = JSON.stringify(form) !== JSON.stringify(data.profile);
+
+  const save = async () => {
+    if (!valid) return;
+    await saveProfile(form);
+    setThemePref(form.theme);
+    if (perm === 'granted') setScheduled(await rescheduleAll());
+  };
+
+  const doExport = async () => {
+    setBusy(true);
+    try {
+      const json = JSON.stringify({ exportedAt: new Date().toISOString(), app: 'LIFEOS', data: await exportAll() }, null, 2);
+      const file = new File(Paths.cache, `lifeos-export-${dayKeyOf(new Date())}.json`);
+      if (file.exists) file.delete();
+      file.create();
+      await file.write(json);
+      if (await Sharing.isAvailableAsync()) await Sharing.shareAsync(file.uri, { mimeType: 'application/json', dialogTitle: 'Exporter mes données LIFEOS' });
+      else Alert.alert('Export prêt', file.uri);
+    } catch (e) {
+      Alert.alert('Export impossible', e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const wipe = () =>
+    Alert.alert('Effacer toutes les données de cet appareil ?', 'Tâches, habitudes, objectifs, sessions et réglages seront supprimés. Exporte-les d’abord si tu veux les garder.', [
+      { text: 'Annuler', style: 'cancel' },
+      { text: 'Tout effacer', style: 'destructive', onPress: () => void wipeLocalData().then(onWiped) },
+    ]);
+
+  const earned = prog.badges.filter((b) => b.earned);
+  const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setForm({ ...form, [k]: v });
+
+  return (
+    <Screen>
+      <Header title="Profil" />
+
+      {/* Progression */}
+      <Card>
+        <Row style={{ justifyContent: 'space-between' }}>
+          <T size="xl" weight="700">
+            Niveau {prog.level.level}
+          </T>
+          <T muted tabular>
+            {prog.level.totalXp} XP
+          </T>
+        </Row>
+        <ProgressBar value={prog.level.progress} height={8} />
+        <T size="xs" muted>
+          {prog.level.nextLevelXp - prog.level.totalXp} XP avant le niveau {prog.level.level + 1}. L’XP récompense la régularité, les priorités tenues, les bilans et le repos, pas seulement les heures.
+        </T>
+      </Card>
+
+      <SectionTitle>Badges ({earned.length}/{prog.badges.length})</SectionTitle>
+      <Card>
+        {prog.badges.map((b) => (
+          <View key={b.code} style={{ gap: 4, opacity: b.earned ? 1 : 0.75 }}>
+            <Row style={{ justifyContent: 'space-between' }}>
+              <T weight="600">
+                {b.earned ? '🏅 ' : ''}
+                {b.title}
+              </T>
+              <T size="xs" muted>
+                {b.progressLabel}
+              </T>
+            </Row>
+            <T size="xs" muted>
+              {b.description}
+            </T>
+            {!b.earned ? <ProgressBar value={b.progress} height={4} /> : null}
+          </View>
+        ))}
+      </Card>
+
+      {/* Réglages */}
+      <SectionTitle>Mon rythme</SectionTitle>
+      <Card>
+        <Field label="Prénom" value={form.displayName} onChangeText={(v) => set('displayName', v)} />
+        <Row>
+          <View style={{ flex: 1 }}>
+            <Field label="Réveil" value={form.wakeTime} onChangeText={(v) => set('wakeTime', v)} error={errors.wake} keyboardType="numbers-and-punctuation" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="Coucher" value={form.sleepTime} onChangeText={(v) => set('sleepTime', v)} error={errors.sleep} keyboardType="numbers-and-punctuation" />
+          </View>
+        </Row>
+        <Field
+          label="Marge entre deux activités (min)"
+          value={String(form.defaultBufferMin)}
+          onChangeText={(v) => set('defaultBufferMin', Number(v) || 0)}
+          keyboardType="number-pad"
+          error={errors.buffer}
+        />
+      </Card>
+
+      <SectionTitle>Notifications</SectionTitle>
+      <Card>
+        {perm === 'granted' ? (
+          <T size="sm" muted>
+            Autorisées{scheduled != null ? ` · ${scheduled} rappel${scheduled > 1 ? 's' : ''} planifié${scheduled > 1 ? 's' : ''} sur 48 h` : ''}.
+          </T>
+        ) : perm === 'denied' ? (
+          <T size="sm" color={c.warning}>
+            Refusées : active-les dans les réglages du téléphone pour recevoir les rappels.
+          </T>
+        ) : (
+          <Button small label="Autoriser les rappels" onPress={() => void requestPermission().then(async (ok) => { setPerm(ok ? 'granted' : 'denied'); if (ok) setScheduled(await rescheduleAll()); })} />
+        )}
+        <Row>
+          <View style={{ flex: 1 }}>
+            <Field label="Silence à partir de" value={form.quietStart ?? ''} onChangeText={(v) => set('quietStart', v || null)} error={errors.quietStart} placeholder="22:30" />
+          </View>
+          <View style={{ flex: 1 }}>
+            <Field label="jusqu’à" value={form.quietEnd ?? ''} onChangeText={(v) => set('quietEnd', v || null)} error={errors.quietEnd} placeholder="07:00" />
+          </View>
+        </Row>
+        <Field label="Maximum par jour" value={String(form.maxNotifsPerDay)} onChangeText={(v) => set('maxNotifsPerDay', Number(v) || 0)} keyboardType="number-pad" error={errors.max} />
+      </Card>
+
+      <SectionTitle>Apparence</SectionTitle>
+      <Row gap={space.sm}>
+        {(['system', 'light', 'dark'] as const).map((t) => (
+          <Chip key={t} label={{ system: 'Système', light: 'Clair', dark: 'Sombre' }[t]} selected={form.theme === t} onPress={() => set('theme', t)} />
+        ))}
+      </Row>
+
+      {dirty ? <Button label="Enregistrer les réglages" disabled={!valid} onPress={() => void save()} /> : null}
+
+      <SectionTitle>Mes données</SectionTitle>
+      <Card>
+        <T size="sm" muted>
+          Tes données sont stockées sur cet appareil et fonctionnent hors ligne.
+          {pending ? ` ${pending} modification${pending > 1 ? 's' : ''} en attente de synchronisation.` : ''} Le compte et la synchronisation entre appareils arrivent avec le backend (phase 3).
+        </T>
+        <Button variant="secondary" icon={Download} label="Exporter mes données (JSON)" loading={busy} onPress={() => void doExport()} />
+        <Button variant="danger" icon={Trash2} label="Effacer les données de l’appareil" onPress={wipe} />
+      </Card>
+    </Screen>
+  );
+}
