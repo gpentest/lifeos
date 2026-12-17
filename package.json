@@ -6,7 +6,6 @@
     "@expo/ui": "~58.2.0",
     "@react-native-community/netinfo": "12.0.1",
     "@supabase/supabase-js": "^2.120.1",
-    "@types/jest": "30.0.0",
     "expo": "~58.1.4",
     "expo-constants": "~58.0.16",
     "expo-crypto": "~58.0.9",
@@ -25,8 +24,6 @@
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
     "expo-web-browser": "~58.1.0",
-    "jest": "~30.5.2",
-    "jest-expo": "~58.0.17",
     "lucide-react-native": "^1.94.0",
     "react": "19.3.0",
     "react-dom": "19.3.0",
@@ -41,16 +38,27 @@
     "zustand": "^5.1.0"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^14.1.1",
     "@types/react": "~19.3.0",
-    "typescript": "~6.0.3"
+    "typescript": "~6.0.3",
+    "jest": "~30.5.2",
+    "jest-expo": "~58.0.17",
+    "@types/jest": "30.0.0"
   },
   "scripts": {
     "start": "expo start",
-    "reset-project": "node ./scripts/reset-project.js",
     "android": "expo start --android",
     "ios": "expo start --ios",
     "web": "expo start --web",
-    "lint": "expo lint"
+    "lint": "expo lint",
+    "test": "jest",
+    "typecheck": "tsc --noEmit"
   },
-  "private": true
+  "private": true,
+  "jest": {
+    "preset": "jest-expo",
+    "testMatch": [
+      "**/__tests__/**/*.test.ts?(x)"
+    ]
+  }
 }
