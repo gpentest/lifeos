@@ -30,5 +30,5 @@ SQL complet et exécutable : `supabase/migrations/0001_init.sql`. Le schéma loc
 - **L'XP n'est pas stockée** : elle est recalculée à partir des données (`src/domain/xp.ts`). Décocher une tâche retire donc son XP, et rien n'est compté deux fois.
 - **La progression d'un objectif n'est jamais stockée** : elle est calculée à partir des étapes terminées et des tâches liées terminées (`04-discipline-engine.md`). Elle ne peut donc pas diverger des données.
 - **Le temps passé par catégorie** = `actual_min` des tâches terminées + `focused_sec` des sessions focus rattachées, sans double comptage : une session focus liée à une tâche alimente `actual_min` de cette tâche.
-- **Les heures sont stockées en UTC** (`timestamptz`) et les dates de journée (`date`) dans le fuseau du profil ; une « journée » commence à l'heure de réveil réglée, pour qu'une session à 0 h 30 compte dans la soirée précédente.
+- **Les heures sont stockées en UTC** (`timestamptz`) et les dates de journée (`date`) dans le fuseau du profil ; une « journée » commence à 4 h (`DAY_START_HOUR`), pour qu'une session à 0 h 30 compte dans la soirée précédente.
 - **Index** : `(user_id, updated_at)` sur chaque table pour la synchronisation, `(user_id, planned_start)` sur les tâches, unicité `(habit_id, date)` sur les journaux d'habitudes.

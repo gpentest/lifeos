@@ -63,7 +63,10 @@ Principe : **l'appareil fait foi**. Toute lecture et toute écriture passent par
 - **Outbox** : chaque écriture locale ajoute une ligne `{table, row_id, op, payload, client_ts}` dans `sync_outbox`, dans la même transaction.
 - **Push** : à la reconnexion (NetInfo), au premier plan et toutes les 2 min si l'app est ouverte, l'outbox est envoyée par lots à Supabase (`upsert`). En cas de succès, les lignes sont retirées de l'outbox ; en cas d'échec, nouvelle tentative avec un délai exponentiel.
 - **Pull** : `select * where updated_at > last_pulled_at` pour chaque table, `updated_at` étant fixé par un trigger serveur (horloge du serveur, pas celle du téléphone).
-- **Conflits** : dernière écriture gagnante par ligne, selon `updated_at` serveur. Exceptions sans conflit possible :
+- **Mise en œuvre** (`src/sync/engine.ts`) : pull puis push. Le push envoie l'**état actuel** de chaque ligne présente dans l'outbox (pas l'historique), dans l'ordre des clés étrangères. Une ligne refusée définitivement par le serveur (contrainte, droits) est mise de côté et signalée dans le Profil, sans bloquer le reste. Une erreur réseau laisse l'outbox intacte.
+- **Association appareil ↔ compte** : à la première connexion, un appareil vierge reprend les données du compte ; des données locales sont envoyées au compte ; un appareil déjà associé à un autre compte exige un choix explicite (effacer ou se déconnecter).
+- **Déconnexion** : tentative d'envoi des modifications, avertissement s'il en reste, puis effacement des données de l'appareil.
+- **Conflits** : une ligne modifiée localement et pas encore envoyée garde la version locale ; sinon la version du serveur s'applique. Exceptions sans conflit possible :
   - `habit_logs` : une ligne par (habitude, jour), fusion par valeur maximale ;
   - `focus_sessions` et `xp_events` : en ajout seul, jamais modifiés.
 - **Indicateur visible** : le profil affiche « Synchronisé il y a X min » ou « N modifications en attente », sans faux statut.

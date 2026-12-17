@@ -160,15 +160,18 @@ export async function pendingSyncCount(): Promise<number> {
 }
 
 /** Efface toutes les données locales (déconnexion / suppression de compte). */
-export async function wipeLocalData(): Promise<void> {
+export async function wipeLocalData(reseed = true): Promise<void> {
   const db = await getDb();
   await db.withTransactionAsync(async () => {
     for (const t of Object.values(TABLES)) await db.runAsync(`DELETE FROM ${t.name}`);
     await db.runAsync('DELETE FROM profile');
     await db.runAsync('DELETE FROM sync_outbox');
     await db.runAsync('DELETE FROM sync_state');
-    const now = new Date().toISOString();
-    for (const cat of DEFAULT_CATEGORIES) await insertRow(db, TABLES.categories, { ...cat, id: newId() }, now);
+    await db.runAsync("DELETE FROM local_kv WHERE key <> 'offlineMode'");
+    if (reseed) {
+      const now = new Date().toISOString();
+      for (const cat of DEFAULT_CATEGORIES) await insertRow(db, TABLES.categories, { ...cat, id: newId() }, now);
+    }
   });
 }
 
@@ -178,4 +181,119 @@ export async function exportAll(): Promise<Record<string, unknown[]>> {
   for (const key of Object.keys(TABLES) as TableKey[]) out[TABLES[key].name] = await select(key);
   out.profile = [await getProfileValues()];
   return out;
+}
+
+// ---------- primitives de synchronisation (utilisées par src/sync/engine.ts) ----------
+
+export interface OutboxRow {
+  seq: number;
+  table_name: string;
+  row_id: string;
+}
+
+export async function readOutbox(limit = 1000): Promise<OutboxRow[]> {
+  const db = await getDb();
+  return db.getAllAsync<OutboxRow>('SELECT seq, table_name, row_id FROM sync_outbox ORDER BY seq LIMIT ?', [limit]);
+}
+
+/** Retire de l'outbox les entrées envoyées (jusqu'à `maxSeq` : une modification plus récente reste en attente). */
+export async function clearOutbox(tableName: string, rowIds: string[], maxSeq: number): Promise<void> {
+  if (!rowIds.length) return;
+  const db = await getDb();
+  for (let i = 0; i < rowIds.length; i += 400) {
+    const chunk = rowIds.slice(i, i + 400);
+    await db.runAsync(
+      `DELETE FROM sync_outbox WHERE table_name = ? AND seq <= ? AND row_id IN (${chunk.map(() => '?').join(',')})`,
+      [tableName, maxSeq, ...chunk],
+    );
+  }
+}
+
+/** Lignes brutes (y compris supprimées logiquement) à envoyer. */
+export async function rawRows(key: TableKey, ids: string[]): Promise<Record<string, unknown>[]> {
+  const db = await getDb();
+  const out: Record<string, unknown>[] = [];
+  for (let i = 0; i < ids.length; i += 400) {
+    const chunk = ids.slice(i, i + 400);
+    out.push(...(await db.getAllAsync<Record<string, unknown>>(`SELECT * FROM ${TABLES[key].name} WHERE id IN (${chunk.map(() => '?').join(',')})`, chunk)));
+  }
+  return out;
+}
+
+const UNIQUE_LOCAL: Partial<Record<TableKey, string[]>> = { habitLogs: ['habit_id', 'date'], reviews: ['date'] };
+
+/**
+ * Applique des lignes venues du serveur, SANS passer par l'outbox.
+ * Une ligne modifiée localement et pas encore envoyée garde la version locale (elle sera envoyée ensuite).
+ */
+export async function applyRemoteRows(key: TableKey, rows: Record<string, unknown>[]): Promise<number> {
+  if (!rows.length) return 0;
+  const db = await getDb();
+  const t = TABLES[key];
+  let applied = 0;
+  await db.withTransactionAsync(async () => {
+    const pending = new Set(
+      (await db.getAllAsync<{ row_id: string }>('SELECT DISTINCT row_id FROM sync_outbox WHERE table_name = ?', [t.name])).map((r) => r.row_id),
+    );
+    for (const row of rows) {
+      if (pending.has(String(row.id))) continue;
+      const uniq = UNIQUE_LOCAL[key];
+      if (uniq) {
+        // même ligne logique créée sur un autre appareil avec un autre id : on garde celle du serveur
+        await db.runAsync(
+          `DELETE FROM ${t.name} WHERE id <> ? AND ${uniq.map((c) => `${c} = ?`).join(' AND ')}`,
+          [String(row.id), ...uniq.map((c) => row[c] as string)],
+        );
+      }
+      const cols = Object.keys(row);
+      await db.runAsync(
+        `INSERT OR REPLACE INTO ${t.name} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+        cols.map((c) => row[c] as string | number | null),
+      );
+      applied++;
+    }
+  });
+  return applied;
+}
+
+export async function getSyncCursor(tableName: string): Promise<string | null> {
+  const db = await getDb();
+  const r = await db.getFirstAsync<{ last_pulled_at: string | null }>('SELECT last_pulled_at FROM sync_state WHERE table_name = ?', [tableName]);
+  return r?.last_pulled_at ?? null;
+}
+
+export async function setSyncCursor(tableName: string, at: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    'INSERT INTO sync_state (table_name, last_pulled_at) VALUES (?, ?) ON CONFLICT(table_name) DO UPDATE SET last_pulled_at = excluded.last_pulled_at',
+    [tableName, at],
+  );
+}
+
+/** Applique le profil distant (hors outbox), sauf les clés modifiées localement en attente d'envoi. */
+export async function applyRemoteProfile(values: Record<string, string>): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    const pending = new Set(
+      (await db.getAllAsync<{ row_id: string }>("SELECT DISTINCT row_id FROM sync_outbox WHERE table_name = 'profiles'")).map((r) => r.row_id),
+    );
+    for (const [k, v] of Object.entries(values)) {
+      if (pending.has(k)) continue;
+      await db.runAsync(
+        'INSERT INTO profile (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
+        [k, v, now],
+      );
+    }
+  });
+}
+
+/** L'utilisateur a-t-il déjà saisi des données sur cet appareil (au-delà des catégories par défaut) ? */
+export async function hasLocalUserContent(): Promise<boolean> {
+  const db = await getDb();
+  for (const key of ['tasks', 'habits', 'goals', 'projects', 'skills', 'focusSessions', 'reviews'] as TableKey[]) {
+    const r = await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${TABLES[key].name}`);
+    if ((r?.n ?? 0) > 0) return true;
+  }
+  return false;
 }

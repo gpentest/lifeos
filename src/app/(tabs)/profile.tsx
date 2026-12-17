@@ -1,16 +1,18 @@
 import { File, Paths } from 'expo-file-system';
 import * as Sharing from 'expo-sharing';
-import { Download, Trash2 } from 'lucide-react-native';
+import { Download, LogOut, RefreshCw, Trash2 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, View } from 'react-native';
+import { Alert, Platform, View } from 'react-native';
 
 import { saveProfile, useAllData } from '@/data/store';
-import { exportAll, pendingSyncCount, wipeLocalData } from '@/db/db';
+import { exportAll, pendingSyncCount, setLocal, wipeLocalData } from '@/db/db';
 import { useLive } from '@/db/live';
 import { progression, type AllData } from '@/domain/aggregate';
 import { dayKeyOf } from '@/domain/dates';
 import type { Profile } from '@/domain/types';
 import { getPermissionStatus, requestPermission, rescheduleAll } from '@/notifications/scheduler';
+import { deleteAccount, signOutAndWipe, syncNow, useSyncStatus } from '@/sync/engine';
+import { isSupabaseConfigured, useAuth } from '@/sync/supabase';
 import { Button, Card, Chip, Field, Header, ProgressBar, Row, Screen, SectionTitle, T } from '@/ui/components';
 import { space, useTheme, useThemePref } from '@/ui/theme';
 
@@ -147,7 +149,11 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
 
       <SectionTitle>Notifications</SectionTitle>
       <Card>
-        {perm === 'granted' ? (
+        {Platform.OS === 'web' ? (
+          <T size="sm" muted>
+            Les rappels sont disponibles dans l’app iOS / Android, pas dans la version web.
+          </T>
+        ) : perm === 'granted' ? (
           <T size="sm" muted>
             Autorisées{scheduled != null ? ` · ${scheduled} rappel${scheduled > 1 ? 's' : ''} planifié${scheduled > 1 ? 's' : ''} sur 48 h` : ''}.
           </T>
@@ -178,15 +184,126 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
 
       {dirty ? <Button label="Enregistrer les réglages" disabled={!valid} onPress={() => void save()} /> : null}
 
+      <AccountSection pending={pending ?? 0} />
+
       <SectionTitle>Mes données</SectionTitle>
       <Card>
         <T size="sm" muted>
           Tes données sont stockées sur cet appareil et fonctionnent hors ligne.
-          {pending ? ` ${pending} modification${pending > 1 ? 's' : ''} en attente de synchronisation.` : ''} Le compte et la synchronisation entre appareils arrivent avec le backend (phase 3).
         </T>
         <Button variant="secondary" icon={Download} label="Exporter mes données (JSON)" loading={busy} onPress={() => void doExport()} />
         <Button variant="danger" icon={Trash2} label="Effacer les données de l’appareil" onPress={wipe} />
       </Card>
     </Screen>
   );
+}
+
+function AccountSection({ pending }: { pending: number }) {
+  const { c } = useTheme();
+  const session = useAuth((s) => s.session);
+  const sync = useSyncStatus();
+  const [busy, setBusy] = useState<string | null>(null);
+
+  if (!isSupabaseConfigured) {
+    return (
+      <>
+        <SectionTitle>Compte</SectionTitle>
+        <Card>
+          <T size="sm" muted>
+            Synchronisation non configurée sur cette version : les données restent sur cet appareil.
+          </T>
+        </Card>
+      </>
+    );
+  }
+
+  if (!session) {
+    return (
+      <>
+        <SectionTitle>Compte</SectionTitle>
+        <Card>
+          <T size="sm" muted>
+            Mode hors ligne : tes données ne sont ni sauvegardées ni synchronisées.
+            {pending ? ` ${pending} modification${pending > 1 ? 's' : ''} seront envoyées à la connexion.` : ''}
+          </T>
+          <Button label="Se connecter ou créer un compte" onPress={() => void setLocal('offlineMode', null)} />
+        </Card>
+      </>
+    );
+  }
+
+  const status =
+    sync.state === 'syncing'
+      ? 'Synchronisation en cours…'
+      : sync.state === 'offline'
+        ? 'Hors ligne : la synchronisation reprendra au retour du réseau.'
+        : sync.state === 'error'
+          ? `Erreur de synchronisation : ${sync.error}`
+          : sync.lastSyncAt
+            ? `Synchronisé ${relative(sync.lastSyncAt)}.`
+            : 'Pas encore synchronisé.';
+
+  const signOut = async () => {
+    setBusy('signout');
+    const r = await signOutAndWipe(false);
+    setBusy(null);
+    if (!r.ok) {
+      Alert.alert(
+        'Modifications non envoyées',
+        `${r.unsent} modification${r.unsent > 1 ? 's' : ''} n’${r.unsent > 1 ? 'ont' : 'a'} pas pu être envoyée${r.unsent > 1 ? 's' : ''} (pas de réseau ?). Si tu te déconnectes maintenant, elles seront perdues.`,
+        [
+          { text: 'Annuler', style: 'cancel' },
+          { text: 'Se déconnecter quand même', style: 'destructive', onPress: () => void signOutAndWipe(true) },
+        ],
+      );
+    }
+  };
+
+  const removeAccount = () =>
+    Alert.alert(
+      'Supprimer définitivement ton compte ?',
+      'Toutes tes données seront effacées du serveur et de cet appareil. Cette action est irréversible. Exporte tes données avant si tu veux les garder.',
+      [
+        { text: 'Annuler', style: 'cancel' },
+        {
+          text: 'Supprimer mon compte',
+          style: 'destructive',
+          onPress: () => {
+            setBusy('delete');
+            deleteAccount()
+              .catch((e: unknown) => Alert.alert('Suppression impossible', e instanceof Error ? e.message : String(e)))
+              .finally(() => setBusy(null));
+          },
+        },
+      ],
+    );
+
+  return (
+    <>
+      <SectionTitle>Compte et synchronisation</SectionTitle>
+      <Card>
+        <T weight="600">{session.user.email}</T>
+        <T size="sm" muted color={sync.state === 'error' ? c.danger : undefined}>
+          {status}
+          {pending ? ` ${pending} modification${pending > 1 ? 's' : ''} en attente.` : ''}
+        </T>
+        {sync.rejected.length ? (
+          <T size="xs" color={c.warning}>
+            {sync.rejected.length} élément{sync.rejected.length > 1 ? 's' : ''} refusé{sync.rejected.length > 1 ? 's' : ''} par le serveur (données invalides) : {sync.rejected[0].message}
+          </T>
+        ) : null}
+        <Button small variant="secondary" icon={RefreshCw} label="Synchroniser maintenant" loading={sync.state === 'syncing'} onPress={() => void syncNow()} />
+        <Button small variant="secondary" icon={LogOut} label="Se déconnecter" loading={busy === 'signout'} onPress={() => void signOut()} />
+        <Button small variant="danger" label="Supprimer mon compte" loading={busy === 'delete'} onPress={removeAccount} />
+      </Card>
+    </>
+  );
+}
+
+function relative(iso: string): string {
+  const min = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
+  if (min < 1) return 'à l’instant';
+  if (min < 60) return `il y a ${min} min`;
+  const h = Math.round(min / 60);
+  return h < 24 ? `il y a ${h} h` : `le ${new Date(iso).toLocaleDateString('fr-FR')}`;
 }

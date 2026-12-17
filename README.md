@@ -10,7 +10,7 @@ Application mobile (iOS / Android) qui sert de système personnel : planning, ha
 |---|---|---|
 | 1 | Architecture et conception UX/UI | ✅ Documentée (`docs/`, `supabase/migrations/`) |
 | 2 | Interfaces mobiles (Expo SDK 58 + design system) | ✅ 5 onglets et tous les écrans, fonctionnels en local |
-| 3 | Backend et base de données (Supabase) | Schéma SQL validé (RLS testée) ; compte, authentification et synchronisation à faire |
+| 3 | Backend et base de données (Supabase) | ✅ Code prêt : comptes, connexion, mot de passe oublié, synchronisation hors ligne, suppression du compte. Reste à brancher un projet supabase.com (voir ci-dessous) |
 | 4 | Fonctionnalités | ✅ Hors ligne : planning, conflits, réorganisation, habitudes, objectifs, projets, compétences, focus, Daily Review, statistiques, XP/badges, notifications locales |
 | 5 | Coach IA (Edge Function + Claude) | Conçu (`docs/05-ai-coach.md`) |
 | 6 | Tests complets et corrections | Stratégie définie (`docs/06-testing.md`) |
@@ -25,6 +25,15 @@ npx expo start         # puis scanner le QR code avec Expo Go (SDK 58) sur le t�
 npm test               # tests de la logique métier
 npm run typecheck && npx expo lint
 ```
+
+## Brancher Supabase (Phase 3)
+
+1. Créer un projet sur supabase.com.
+2. **SQL Editor** : coller et exécuter `supabase/migrations/0001_init.sql`.
+3. **Authentication → URL Configuration → Redirect URLs** : ajouter `exp://**` et `lifeos://**` (lien « mot de passe oublié »).
+4. Copier `.env.example` en `.env` et y mettre l'URL et la clé `anon` (Project Settings → API). Jamais la clé `service_role`.
+5. Suppression de compte : `npx supabase login` puis `npx supabase functions deploy delete-account --project-ref <ref>`.
+6. Relancer : `npx expo start --tunnel --clear`.
 
 ## Documents de conception
 

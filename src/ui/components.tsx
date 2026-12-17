@@ -356,7 +356,7 @@ export function EmptyState({ title, text, action }: { title: string; text?: stri
 export function Sheet({ visible, onClose, title, children }: { visible: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const { c } = useTheme();
   return (
-    <Modal visible={visible} animationType="slide" presentationStyle="pageSheet" onRequestClose={onClose} transparent={Platform.OS === 'android'}>
+    <Modal visible={visible} animationType="slide" presentationStyle={Platform.OS === 'ios' ? 'pageSheet' : undefined} onRequestClose={onClose} transparent={Platform.OS === 'android'}>
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1, backgroundColor: Platform.OS === 'android' ? '#0008' : undefined }}>
         <View style={{ flex: 1, marginTop: Platform.OS === 'android' ? 48 : 0, backgroundColor: c.bg, borderTopLeftRadius: 20, borderTopRightRadius: 20 }}>
           <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: space.lg, paddingBottom: space.sm }}>

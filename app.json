@@ -42,6 +42,17 @@
     "experiments": {
       "typedRoutes": true,
       "reactCompiler": true
-    }
+    },
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "60f7e0f9-2c0d-42a7-993b-4c5a5db3410e"
+      }
+    },
+    "owner": "gpentest"
   }
 }

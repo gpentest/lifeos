@@ -1,3 +1,4 @@
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import { router } from 'expo-router';
 import { useEffect } from 'react';
@@ -7,12 +8,17 @@ import { loadAll } from '@/data/store';
 import { useLive } from '@/db/live';
 import { planNotifications } from '@/domain/notifications';
 
-const CHANNEL = 'reminders';
+const CHANNEL_ID = 'reminders';
+/** Canal Android utilisé ; `undefined` = canal par défaut si la création a échoué (cas observé dans Expo Go). */
+let CHANNEL: string | undefined;
 let initialized = false;
 let suppressed = false; // pendant une session Deep Work
 
+// Les notifications locales planifiées n'existent que sur iOS / Android.
+const SUPPORTED = Platform.OS === 'ios' || Platform.OS === 'android';
+
 export async function initNotifications(): Promise<void> {
-  if (initialized) return;
+  if (initialized || !SUPPORTED) return;
   initialized = true;
   Notifications.setNotificationHandler({
     handleNotification: async () => ({
@@ -22,9 +28,24 @@ export async function initNotifications(): Promise<void> {
       shouldSetBadge: false,
     }),
   });
-  if (Platform.OS === 'android') {
-    // eslint-disable-next-line import/namespace -- AndroidImportance est réexporté par expo-notifications (faux positif)
-    await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Rappels', importance: Notifications.AndroidImportance.HIGH });
+  // Dans Expo Go, la création de canal échoue (erreur native) : on garde le canal par défaut.
+  if (Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+    try {
+      await Notifications.setNotificationChannelAsync(CHANNEL_ID, {
+        name: 'Rappels',
+        // eslint-disable-next-line import/namespace -- AndroidImportance est réexporté par expo-notifications (faux positif)
+        importance: Notifications.AndroidImportance.HIGH,
+        sound: 'default',
+        vibrationPattern: [0, 250, 250, 250],
+        lightColor: '#4F46E5',
+        enableVibrate: true,
+        showBadge: false,
+      });
+      CHANNEL = CHANNEL_ID;
+    } catch (e) {
+      // Les rappels restent planifiés sur le canal par défaut de l'app.
+      console.warn('Canal de notifications non créé, canal par défaut utilisé :', e);
+    }
   }
   Notifications.addNotificationResponseReceivedListener((resp) => {
     const route = resp.notification.request.content.data?.route;
@@ -33,11 +54,13 @@ export async function initNotifications(): Promise<void> {
 }
 
 export async function getPermissionStatus(): Promise<'granted' | 'denied' | 'undetermined'> {
+  if (!SUPPORTED) return 'denied';
   const p = await Notifications.getPermissionsAsync();
   return p.granted ? 'granted' : p.canAskAgain ? 'undetermined' : 'denied';
 }
 
 export async function requestPermission(): Promise<boolean> {
+  if (!SUPPORTED) return false;
   const p = await Notifications.requestPermissionsAsync();
   if (p.granted) await rescheduleAll();
   return p.granted;
