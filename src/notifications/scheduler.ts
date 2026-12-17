@@ -23,6 +23,7 @@ export async function initNotifications(): Promise<void> {
     }),
   });
   if (Platform.OS === 'android') {
+    // eslint-disable-next-line import/namespace -- AndroidImportance est réexporté par expo-notifications (faux positif)
     await Notifications.setNotificationChannelAsync(CHANNEL, { name: 'Rappels', importance: Notifications.AndroidImportance.HIGH });
   }
   Notifications.addNotificationResponseReceivedListener((resp) => {

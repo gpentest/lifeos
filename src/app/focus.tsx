@@ -7,7 +7,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { saveFocusSession, useAllData } from '@/data/store';
 import { getLocal, setLocal } from '@/db/db';
-import { dayKeyOf, formatDuration } from '@/domain/dates';
+import { addDays, dayKeyOf, formatDuration } from '@/domain/dates';
 import { tasksOfDay } from '@/domain/discipline';
 import {
   advance,
@@ -51,7 +51,7 @@ export default function FocusScreen() {
   const params = useLocalSearchParams<{ taskId?: string }>();
   const data = useAllData();
   const [state, setState] = useState<FocusState | null | undefined>(undefined);
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [preset, setPreset] = useState(0);
   const [taskId, setTaskId] = useState<string | null>(params.taskId ?? null);
   const [goal, setGoal] = useState('');
@@ -195,7 +195,7 @@ export default function FocusScreen() {
   const p = PRESETS[preset];
   const today = dayKeyOf(new Date());
   const candidates = tasksOfDay(data.tasks, today, (d) => dayKeyOf(d)).filter((t) => t.status !== 'done' && t.status !== 'skipped');
-  const weekFrom = dayKeyOf(new Date(Date.now() - 6 * 86_400_000));
+  const weekFrom = addDays(today, -6);
   const todayMin = focusMinutes(data.focusSessions, today, today);
   const weekMin = focusMinutes(data.focusSessions, weekFrom, today);
 

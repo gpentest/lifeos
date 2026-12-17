@@ -9,12 +9,22 @@ Application mobile (iOS / Android) qui sert de système personnel : planning, ha
 | Phase | Contenu | État |
 |---|---|---|
 | 1 | Architecture et conception UX/UI | ✅ Documentée (`docs/`, `supabase/migrations/`) |
-| 2 | Interfaces mobiles (Expo + design system) | ⏳ Bloquée : Node.js absent de la machine |
-| 3 | Backend et base de données (Supabase) | Schéma SQL écrit, projet Supabase à créer |
-| 4 | Fonctionnalités (planning, habitudes, focus, review…) | — |
+| 2 | Interfaces mobiles (Expo SDK 58 + design system) | ✅ 5 onglets et tous les écrans, fonctionnels en local |
+| 3 | Backend et base de données (Supabase) | Schéma SQL validé (RLS testée) ; compte, authentification et synchronisation à faire |
+| 4 | Fonctionnalités | ✅ Hors ligne : planning, conflits, réorganisation, habitudes, objectifs, projets, compétences, focus, Daily Review, statistiques, XP/badges, notifications locales |
 | 5 | Coach IA (Edge Function + Claude) | Conçu (`docs/05-ai-coach.md`) |
 | 6 | Tests complets et corrections | Stratégie définie (`docs/06-testing.md`) |
 | 7 | Optimisation et publication (EAS Build) | — |
+
+## Lancer l'app
+
+```bash
+. ~/.nvm/nvm.sh        # Node.js installé via nvm
+npm install
+npx expo start         # puis scanner le QR code avec Expo Go (SDK 58) sur le téléphone
+npm test               # tests de la logique métier
+npm run typecheck && npx expo lint
+```
 
 ## Documents de conception
 

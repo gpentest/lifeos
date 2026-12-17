@@ -5,11 +5,11 @@
 | Couche | Choix | Pourquoi |
 |---|---|---|
 | App mobile | **Expo (dernier SDK) + React Native + TypeScript strict** | Un seul code pour iOS et Android, builds natifs via EAS, mises à jour OTA |
-| Navigation | **expo-router** (navigation par fichiers) | Onglets + piles + modales, liens profonds depuis les notifications |
-| Base locale | **expo-sqlite + Drizzle ORM** | SQL réel sur l'appareil, requêtes typées, `useLiveQuery` pour une UI réactive |
+| Navigation | **expo-router** (navigation par fichiers, onglets `expo-router/js-tabs`) | Onglets + piles + modales, liens profonds depuis les notifications |
+| Base locale | **expo-sqlite** + couche typée maison (`src/db/tables.ts`) | SQL réel sur l'appareil ; le hook `useLive` relance les requêtes à chaque changement de table |
 | État UI | **Zustand** (état éphémère : minuteur focus, filtres) | Léger ; l'état persistant vit dans SQLite |
-| Animations / gestes | **Reanimated 3 + Gesture Handler** | Glisser-déposer dans le calendrier à 60 fps |
-| Graphiques | **victory-native (Skia)** | Graphiques interactifs performants |
+| Gestes | PanResponder (React Native) | Glisser-déposer des blocs du calendrier (appui long puis glisser, pas de 5 min) |
+| Graphiques | Composants maison (`src/ui/charts.tsx`, react-native-svg) | Barres interactives sans dépendance native lourde ; victory-native possible plus tard |
 | Notifications | **expo-notifications** (locales, planifiées sur l'appareil) | Fonctionnent hors ligne ; heures silencieuses appliquées côté client |
 | Backend | **Supabase** : Postgres + Auth + Row Level Security + Edge Functions | Postgres demandé, authentification et règles d'accès fournies, pas de serveur à maintenir |
 | IA | **Edge Function `coach`** → API Claude (`claude-opus-5-5`, SDK `@anthropic-ai/sdk`) | La clé API reste côté serveur, jamais dans l'app |
@@ -34,15 +34,15 @@ app/                      # écrans (expo-router)
   coach.tsx
 src/
   domain/                 # TypeScript pur, sans React : 100 % testé
-    schedule/             # conflits, insertion de marges, replanification
-    discipline/           # score du jour, XP, niveaux, badges
-    habits/               # séries, taux de réussite, reprise progressive
-    stats/                # agrégations jour/semaine/mois, bilan hebdo
-    recurrence/           # règles de fréquence
-  db/
-    schema.ts             # schéma Drizzle (miroir du SQL Supabase)
-    migrations/
-    repositories/         # accès aux données par entité (écrit aussi dans l'outbox)
+    schedule.ts           # conflits, marges, capacité, réorganisation
+    discipline.ts         # score du jour
+    habits.ts             # séries, jours de grâce, taux, reprise progressive
+    xp.ts, badges.ts      # progression (XP dérivée des données)
+    focus.ts              # minuteur par horodatages
+    notifications.ts      # plan des rappels (heures silencieuses, plafond, fusion)
+    stats.ts, aggregate.ts# agrégations jour/semaine/mois, bilan hebdo
+  db/                     # SQLite : tables, migrations, outbox, hook useLive
+  data/store.ts           # actions métier utilisées par les écrans (écrit aussi dans l'outbox)
   sync/                   # moteur de synchronisation (push outbox / pull delta)
   notifications/          # planification, heures silencieuses, plafond quotidien
   ui/                     # design system : tokens, thème, composants

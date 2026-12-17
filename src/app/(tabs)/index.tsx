@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { logHabit, startRecovery, useAllData } from '@/data/store';
+import { getLocal } from '@/db/db';
+import { useLive } from '@/db/live';
 import { dayScore } from '@/domain/aggregate';
 import { tasksOfDay } from '@/domain/discipline';
 import { dayKeyOf, formatClock, formatDuration } from '@/domain/dates';
@@ -28,6 +30,7 @@ const greeting = (h: number) => (h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h <
 export default function Dashboard() {
   const { c } = useTheme();
   const data = useAllData();
+  const activeFocus = useLive(['local_kv'], () => getLocal('activeFocus'));
   const now = useNow();
   const day = dayKeyOf(now);
   const [completing, setCompleting] = useState<Task | null>(null);
@@ -73,6 +76,20 @@ export default function Dashboard() {
           {data.profile.displayName ? `, ${data.profile.displayName}` : ''}
         </T>
       </View>
+
+      {activeFocus ? (
+        <Card onPress={() => router.push('/focus')} style={{ borderColor: c.accent }}>
+          <Row>
+            <Timer color={c.accent} size={22} />
+            <View style={{ flex: 1 }}>
+              <T weight="600">Session focus en cours</T>
+              <T size="sm" muted>
+                Toucher pour la reprendre ou la terminer.
+              </T>
+            </View>
+          </Row>
+        </Card>
+      ) : null}
 
       {/* Préparation du matin / Daily Review selon l'heure */}
       {h < 12 && !view.review?.morningDoneAt ? (

@@ -68,6 +68,7 @@ create table public.goals (
   deadline date,
   priority smallint not null default 2 check (priority between 1 and 4),
   status text not null default 'active' check (status in ('active','done','paused','dropped')),
+  manual_progress real check (manual_progress between 0 and 1), -- seulement sans étapes ni tâches
   completed_at timestamptz,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -158,7 +159,9 @@ create table public.tasks (
   due_date date,
   actual_min int not null default 0 check (actual_min >= 0),
   status text not null default 'todo' check (status in ('todo','in_progress','done','skipped')),
+  started_at timestamptz,
   completed_at timestamptz,
+  is_fixed boolean not null default false, -- cours, rendez-vous : jamais déplacé automatiquement
   top3_date date,                -- figure dans « Ta priorité aujourd'hui » pour cette date
   remind_before_min int,         -- null = pas de rappel
   recurrence jsonb,              -- règle RRULE simplifiée, null = ponctuelle
@@ -181,6 +184,7 @@ create table public.habits (
   target_value numeric,                      -- ex : 20 (min)
   reminder_time time,
   active boolean not null default true,
+  recovery_until date, -- reprise progressive : cible réduite jusqu'à cette date
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz
@@ -193,6 +197,7 @@ create table public.habit_logs (
   date date not null,
   value numeric not null default 0,
   done boolean not null default false,
+  recovery boolean not null default false,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   deleted_at timestamptz,
@@ -235,18 +240,7 @@ create table public.daily_reviews (
 );
 
 -- ---------- progression ----------
-create table public.xp_events (
-  id uuid primary key default gen_random_uuid(),
-  user_id uuid not null references auth.users(id) on delete cascade,
-  date date not null,
-  source text not null,          -- 'task','habit','focus','review','goal','project','rest','skill'
-  ref_id uuid,
-  points int not null check (points between -1000 and 1000),
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  deleted_at timestamptz,
-  unique (user_id, source, ref_id, date)   -- empêche de compter deux fois le même fait
-);
+-- L'XP n'est pas stockée : elle est dérivée des données (src/domain/xp.ts), donc jamais comptée deux fois.
 
 create table public.user_badges (
   id uuid primary key default gen_random_uuid(),
@@ -277,7 +271,7 @@ declare t text;
 begin
   foreach t in array array['profiles','categories','goals','goal_milestones','projects',
     'project_resources','skills','skill_logs','tasks','habits','habit_logs','focus_sessions',
-    'daily_reviews','xp_events','user_badges','coach_messages']
+    'daily_reviews','user_badges','coach_messages']
   loop
     execute format('create trigger %I_updated_at before update on public.%I
                     for each row execute function public.set_updated_at()', t, t);

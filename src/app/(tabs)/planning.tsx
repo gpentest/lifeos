@@ -84,7 +84,7 @@ export default function Planning() {
 
 function DayView({ data, day, onComplete }: { data: AllData; day: string; onComplete: (t: Task) => void }) {
   const { c } = useTheme();
-  const [now, setNow] = useState(Date.now());
+  const [now, setNow] = useState(() => Date.now());
   const [replan, setReplan] = useState<ReplanResult | null>(null);
   const [dragging, setDragging] = useState<string | null>(null);
   useEffect(() => {
@@ -308,11 +308,15 @@ function DraggableBlock({
   const { c } = useTheme();
   const [dy, setDy] = useState(0);
   const draggingRef = useRef(false);
-  draggingRef.current = dragging;
   const grantedRef = useRef(false);
   const onDropRef = useRef(onDrop);
-  onDropRef.current = onDrop;
-  const responder = useRef(
+  useEffect(() => {
+    draggingRef.current = dragging;
+    onDropRef.current = onDrop;
+  });
+  // Les refs ne sont lues que dans les gestionnaires du geste (jamais pendant le rendu).
+  // eslint-disable-next-line react-hooks/refs
+  const [responder] = useState(() =>
     PanResponder.create({
       onMoveShouldSetPanResponderCapture: () => draggingRef.current,
       onMoveShouldSetPanResponder: () => draggingRef.current,
@@ -332,7 +336,7 @@ function DraggableBlock({
         onDropRef.current(0);
       },
     }),
-  ).current;
+  );
   const color = category?.color ?? c.accent;
   const done = task.status === 'done' || task.status === 'skipped';
   const shiftMin = Math.round(((dy / HOUR_H) * 60) / SNAP_MIN) * SNAP_MIN;

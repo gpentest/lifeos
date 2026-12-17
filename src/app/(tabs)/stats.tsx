@@ -61,7 +61,8 @@ export default function Stats() {
     const lw = periodSummary(data, lastWeek, addDays(lastWeek, 6), today);
     const pw = periodSummary(data, addDays(lastWeek, -7), addDays(lastWeek, -1), today);
     const insights = weeklyInsights(lw, pw);
-    const recent = data.focusSessions.filter((s) => s.startedAt >= new Date(Date.now() - 28 * 86_400_000).toISOString());
+    const since = addDays(today, -27);
+    const recent = data.focusSessions.filter((s) => dayKeyOf(new Date(s.startedAt)) >= since);
     const hours = focusByHour(recent);
     return { summary, prodBars, scoreBars, lw, insights, hours, to };
   }, [data, range, period, today]);

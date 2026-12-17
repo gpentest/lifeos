@@ -66,7 +66,7 @@ L'XP récompense **la régularité, la qualité et le repos**, pas seulement les
 | Étape d'objectif / objectif / projet terminé | 15 / 100 / 150 | — |
 
 - **Niveau** : `XP requis pour atteindre le niveau n = round(100 × (n − 1)^1,6)`. On commence au niveau 1 avec 0 XP.
-- Chaque attribution est une ligne `xp_events` unique `(source, ref_id, date)` : décocher une tâche retire l'XP (écriture compensatoire) et rien n'est compté deux fois.
+- L'XP est **dérivée** des données à chaque calcul (aucune table d'XP) : décocher une tâche retire l'XP et rien n'est compté deux fois.
 
 ## 7. Badges (calculés à partir des données, jamais attribués à la main)
 

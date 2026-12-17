@@ -10,7 +10,9 @@ import { getDb } from './db';
 export function useLive<T>(tables: string[], fn: () => Promise<T>, deps: unknown[] = []): T | undefined {
   const [value, setValue] = useState<T | undefined>(undefined);
   const fnRef = useRef(fn);
-  fnRef.current = fn;
+  useEffect(() => {
+    fnRef.current = fn;
+  });
   const key = tables.join(',');
 
   useEffect(() => {
