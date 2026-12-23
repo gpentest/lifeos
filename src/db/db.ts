@@ -1,11 +1,11 @@
 import * as Crypto from 'expo-crypto';
 import * as SQLite from 'expo-sqlite';
 
-import { DEFAULT_CATEGORIES } from './seed';
-import { createTableSql, fromRow, TABLES, toRow, type TableKey, type TableSpec } from './tables';
+import { migrate, SCHEMA_VERSION, schemaVersion, seedCategories } from './migrations';
+import { serialQueue } from './queue';
+import { fromRow, TABLES, toRow, type TableKey, type TableSpec } from './tables';
 
 export const DB_NAME = 'lifeos.db';
-const SCHEMA_VERSION = 1;
 
 let dbPromise: Promise<SQLite.SQLiteDatabase> | null = null;
 
@@ -14,42 +14,37 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   if (!dbPromise) {
     dbPromise = (async () => {
       const db = await SQLite.openDatabaseAsync(DB_NAME, { enableChangeListener: true });
-      await migrate(db);
+      await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+      const from = await schemaVersion(db);
+      if (from > 0 && from < SCHEMA_VERSION) await backupBeforeMigration(db, from);
+      await db.withTransactionAsync(() => migrate(db, Crypto.randomUUID));
       return db;
-    })();
+    })().catch((e) => {
+      dbPromise = null; // permet de réessayer au prochain lancement ou appel
+      throw e;
+    });
   }
   return dbPromise;
 }
 
-async function migrate(db: SQLite.SQLiteDatabase) {
-  await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
-  const row = await db.getFirstAsync<{ user_version: number }>('PRAGMA user_version');
-  const current = row?.user_version ?? 0;
-  if (current >= SCHEMA_VERSION) return;
+const transactionQueue = serialQueue();
 
-  await db.withTransactionAsync(async () => {
-    if (current < 1) {
-      for (const t of Object.values(TABLES)) await db.execAsync(createTableSql(t));
-      await db.execAsync(`
-        CREATE TABLE IF NOT EXISTS profile (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL, updated_at TEXT NOT NULL);
-        CREATE TABLE IF NOT EXISTS sync_outbox (
-          seq INTEGER PRIMARY KEY AUTOINCREMENT,
-          table_name TEXT NOT NULL, row_id TEXT NOT NULL, op TEXT NOT NULL, payload TEXT NOT NULL, client_ts TEXT NOT NULL
-        );
-        CREATE TABLE IF NOT EXISTS sync_state (table_name TEXT PRIMARY KEY NOT NULL, last_pulled_at TEXT);
-        CREATE TABLE IF NOT EXISTS local_kv (key TEXT PRIMARY KEY NOT NULL, value TEXT NOT NULL);
-        CREATE UNIQUE INDEX IF NOT EXISTS habit_logs_unique ON habit_logs (habit_id, date);
-        CREATE UNIQUE INDEX IF NOT EXISTS reviews_unique ON daily_reviews (date);
-        CREATE INDEX IF NOT EXISTS tasks_planned ON tasks (planned_start);
-        CREATE INDEX IF NOT EXISTS focus_started ON focus_sessions (started_at);
-      `);
-      const now = new Date().toISOString();
-      for (const cat of DEFAULT_CATEGORIES) {
-        await insertRow(db, TABLES.categories, { ...cat, id: Crypto.randomUUID() }, now);
-      }
-    }
-    await db.execAsync(`PRAGMA user_version = ${SCHEMA_VERSION}`);
-  });
+/**
+ * Toutes les écritures groupées passent par ici, l'une après l'autre : la connexion est partagée, et SQLite
+ * refuse une transaction ouverte pendant une autre. Ne jamais imbriquer deux appels.
+ */
+const inTransaction = (db: SQLite.SQLiteDatabase, fn: () => Promise<void>) => transactionQueue(() => db.withTransactionAsync(fn));
+
+/** Copie complète de la base avant une mise à niveau (fichier `lifeos-sauvegarde-schema<N>.db`, dans le même dossier). */
+const backupName = (schema: number) => `lifeos-sauvegarde-schema${schema}.db`;
+
+async function backupBeforeMigration(db: SQLite.SQLiteDatabase, from: number) {
+  const dest = await SQLite.openDatabaseAsync(backupName(from));
+  try {
+    await SQLite.backupDatabaseAsync({ sourceDatabase: db, destDatabase: dest });
+  } finally {
+    await dest.closeAsync();
+  }
 }
 
 async function insertRow(db: SQLite.SQLiteDatabase, t: TableSpec, obj: Record<string, unknown>, now: string) {
@@ -70,16 +65,35 @@ export const newId = () => Crypto.randomUUID();
 
 // ---------- API générique utilisée par les repositories ----------
 
+async function upsertRow(db: SQLite.SQLiteDatabase, key: TableKey, obj: Record<string, unknown> & { id: string }, now: string) {
+  const t = TABLES[key];
+  const existing = await db.getFirstAsync<Record<string, unknown>>(`SELECT * FROM ${t.name} WHERE id = ?`, [obj.id]);
+  const merged = existing ? { ...fromRow<Record<string, unknown>>(t, existing), ...obj, createdAt: existing.created_at } : obj;
+  await insertRow(db, t, merged, now);
+}
+
+async function softDeleteRow(db: SQLite.SQLiteDatabase, key: TableKey, id: string, now: string) {
+  const t = TABLES[key];
+  await db.runAsync(`UPDATE ${t.name} SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
+  await db.runAsync(
+    'INSERT INTO sync_outbox (table_name, row_id, op, payload, client_ts) VALUES (?, ?, ?, ?, ?)',
+    [t.name, id, 'delete', JSON.stringify({ id, deleted_at: now }), now],
+  );
+}
+
+/** Plusieurs écritures en une seule transaction : tout est appliqué, ou rien. */
+export async function writeAll(changes: { upserts?: { key: TableKey; obj: Record<string, unknown> & { id: string } }[]; deletes?: { key: TableKey; id: string }[] }): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await inTransaction(db, async () => {
+    for (const u of changes.upserts ?? []) await upsertRow(db, u.key, u.obj, now);
+    for (const d of changes.deletes ?? []) await softDeleteRow(db, d.key, d.id, now);
+  });
+}
+
 /** Crée ou met à jour une ligne (et l'ajoute à l'outbox de synchronisation, dans la même transaction). */
 export async function upsert<K extends TableKey>(key: K, obj: Record<string, unknown> & { id: string }): Promise<void> {
-  const db = await getDb();
-  const t = TABLES[key];
-  const now = new Date().toISOString();
-  await db.withTransactionAsync(async () => {
-    const existing = await db.getFirstAsync<Record<string, unknown>>(`SELECT * FROM ${t.name} WHERE id = ?`, [obj.id]);
-    const merged = existing ? { ...fromRow<Record<string, unknown>>(t, existing), ...obj, createdAt: existing.created_at } : obj;
-    await insertRow(db, t, merged, now);
-  });
+  await writeAll({ upserts: [{ key, obj }] });
 }
 
 /** Mise à jour partielle d'une ligne existante. */
@@ -89,16 +103,7 @@ export async function patch<K extends TableKey>(key: K, id: string, changes: Rec
 
 /** Suppression logique (propagée par la synchronisation). */
 export async function softDelete(key: TableKey, id: string): Promise<void> {
-  const db = await getDb();
-  const t = TABLES[key];
-  const now = new Date().toISOString();
-  await db.withTransactionAsync(async () => {
-    await db.runAsync(`UPDATE ${t.name} SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
-    await db.runAsync(
-      'INSERT INTO sync_outbox (table_name, row_id, op, payload, client_ts) VALUES (?, ?, ?, ?, ?)',
-      [t.name, id, 'delete', JSON.stringify({ id, deleted_at: now }), now],
-    );
-  });
+  await writeAll({ deletes: [{ key, id }] });
 }
 
 /** Lecture typée : `where` est une clause SQL sur les colonnes Postgres (snake_case). */
@@ -128,7 +133,7 @@ export async function getProfileValues(): Promise<Record<string, string>> {
 export async function setProfileValue(key: string, value: string): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     await db.runAsync(
       'INSERT INTO profile (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at',
       [key, value, now],
@@ -162,17 +167,16 @@ export async function pendingSyncCount(): Promise<number> {
 /** Efface toutes les données locales (déconnexion / suppression de compte). */
 export async function wipeLocalData(reseed = true): Promise<void> {
   const db = await getDb();
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     for (const t of Object.values(TABLES)) await db.runAsync(`DELETE FROM ${t.name}`);
     await db.runAsync('DELETE FROM profile');
     await db.runAsync('DELETE FROM sync_outbox');
     await db.runAsync('DELETE FROM sync_state');
     await db.runAsync("DELETE FROM local_kv WHERE key <> 'offlineMode'");
-    if (reseed) {
-      const now = new Date().toISOString();
-      for (const cat of DEFAULT_CATEGORIES) await insertRow(db, TABLES.categories, { ...cat, id: newId() }, now);
-    }
+    if (reseed) await seedCategories(db, newId);
   });
+  // les copies faites avant une mise à niveau contiennent aussi des données personnelles
+  for (let v = 1; v < SCHEMA_VERSION; v++) await SQLite.deleteDatabaseAsync(backupName(v)).catch(() => undefined);
 }
 
 /** Export complet (JSON) de toutes les données de l'utilisateur. */
@@ -231,7 +235,7 @@ export async function applyRemoteRows(key: TableKey, rows: Record<string, unknow
   const db = await getDb();
   const t = TABLES[key];
   let applied = 0;
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     const pending = new Set(
       (await db.getAllAsync<{ row_id: string }>('SELECT DISTINCT row_id FROM sync_outbox WHERE table_name = ?', [t.name])).map((r) => r.row_id),
     );
@@ -274,7 +278,7 @@ export async function setSyncCursor(tableName: string, at: string): Promise<void
 export async function applyRemoteProfile(values: Record<string, string>): Promise<void> {
   const db = await getDb();
   const now = new Date().toISOString();
-  await db.withTransactionAsync(async () => {
+  await inTransaction(db, async () => {
     const pending = new Set(
       (await db.getAllAsync<{ row_id: string }>("SELECT DISTINCT row_id FROM sync_outbox WHERE table_name = 'profiles'")).map((r) => r.row_id),
     );
@@ -291,9 +295,38 @@ export async function applyRemoteProfile(values: Record<string, string>): Promis
 /** L'utilisateur a-t-il déjà saisi des données sur cet appareil (au-delà des catégories par défaut) ? */
 export async function hasLocalUserContent(): Promise<boolean> {
   const db = await getDb();
-  for (const key of ['tasks', 'habits', 'goals', 'projects', 'skills', 'focusSessions', 'reviews'] as TableKey[]) {
+  for (const key of ['tasks', 'eventSeries', 'habits', 'goals', 'projects', 'skills', 'focusSessions', 'reviews'] as TableKey[]) {
     const r = await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${TABLES[key].name}`);
     if ((r?.n ?? 0) > 0) return true;
   }
   return false;
+}
+
+/**
+ * Ajoute des lignes calculées localement (occurrences d'une série) SANS passer par l'outbox :
+ * chaque appareil les recalcule avec le même identifiant, et une occurrence n'est envoyée au serveur
+ * qu'une fois modifiée. Une ligne existante, même supprimée, n'est jamais écrasée.
+ */
+export async function insertDerived(key: TableKey, objs: (Record<string, unknown> & { id: string })[]): Promise<void> {
+  if (!objs.length) return;
+  const db = await getDb();
+  const t = TABLES[key];
+  const now = new Date().toISOString();
+  await inTransaction(db, async () => {
+    for (const obj of objs) {
+      const row = { ...toRow(t, obj), created_at: now, updated_at: now, deleted_at: null };
+      const cols = Object.keys(row);
+      await db.runAsync(
+        `INSERT OR IGNORE INTO ${t.name} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`,
+        cols.map((k) => row[k as keyof typeof row]),
+      );
+    }
+  });
+}
+
+/** Identifiants de toutes les occurrences connues d'une série, y compris supprimées. */
+export async function occurrenceIds(seriesId: string): Promise<Set<string>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ id: string }>('SELECT id FROM tasks WHERE series_id = ?', [seriesId]);
+  return new Set(rows.map((r) => r.id));
 }

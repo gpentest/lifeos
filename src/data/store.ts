@@ -1,13 +1,18 @@
 // Lecture et écriture des données métier. Les écrans n'utilisent que ce module (jamais SQL directement).
 
-import { getDb, getProfileValues, newId, patch, select, selectOne, setProfileValue, softDelete, upsert } from '@/db/db';
+import { getDb, getProfileValues, insertDerived, newId, occurrenceIds, patch, select, selectOne, setProfileValue, softDelete, upsert, writeAll } from '@/db/db';
 import { useLive } from '@/db/live';
+import { serialQueue } from '@/db/queue';
 import type { AllData } from '@/domain/aggregate';
-import { dayKeyOf } from '@/domain/dates';
+import { OCCURRENCE_HORIZON_DAYS } from '@/domain/config';
+import { addDays, dayKeyOf, localDateKey } from '@/domain/dates';
 import { isValueDone, recoveryEndDate } from '@/domain/habits';
+import { missingOccurrences } from '@/domain/recurrence';
+import { withStartReminder, remindersOf } from '@/domain/reminders';
 import type {
   Category,
   DailyReview,
+  EventSeries,
   FocusSession,
   Goal,
   Habit,
@@ -82,7 +87,8 @@ export function useAllData(): AllData | undefined {
 
 // ---------- Tâches ----------
 
-export type TaskInput = Omit<Task, 'id' | 'actualMin' | 'status' | 'startedAt' | 'completedAt'> & Partial<Pick<Task, 'id'>>;
+type TaskV2Fields = 'reminders' | 'seriesId' | 'occurrenceDate' | 'postponeCount';
+export type TaskInput = Omit<Task, 'id' | 'actualMin' | 'status' | 'startedAt' | 'completedAt' | TaskV2Fields> & Partial<Pick<Task, 'id' | TaskV2Fields>>;
 
 export async function saveTask(input: TaskInput): Promise<string> {
   const id = input.id ?? newId();
@@ -111,6 +117,94 @@ export async function setTop3(task: Task, day: ISODate | null): Promise<void> {
 
 export async function deleteTask(id: string): Promise<void> {
   await softDelete('tasks', id);
+}
+
+/**
+ * Reporte une activité de `minutes`. Un horaire fixe (cours, rendez-vous) n'est jamais déplacé : renvoie false,
+ * l'appelant se contente alors d'un nouveau rappel.
+ */
+export async function postponeTask(task: Task, minutes: number, now = new Date()): Promise<boolean> {
+  const count = (task.postponeCount ?? 0) + 1;
+  if (task.isFixed || !task.plannedStart) {
+    await patch('tasks', task.id, { postponeCount: count });
+    return false;
+  }
+  const oldStart = new Date(task.plannedStart).getTime();
+  const duration = task.plannedEnd ? new Date(task.plannedEnd).getTime() - oldStart : (task.estimatedMin ?? 30) * 60_000;
+  const start = Math.max(oldStart, now.getTime()) + minutes * 60_000;
+  await patch('tasks', task.id, {
+    plannedStart: new Date(start).toISOString(),
+    plannedEnd: new Date(start + duration).toISOString(),
+    reminders: withStartReminder(remindersOf(task)),
+    postponeCount: count,
+  });
+  return true;
+}
+
+/** Prolonge l'activité en cours (la fin seule bouge). */
+export async function extendTask(task: Task, minutes: number, now = new Date()): Promise<void> {
+  if (!task.plannedEnd) return;
+  const end = Math.max(new Date(task.plannedEnd).getTime(), now.getTime()) + minutes * 60_000;
+  await patch('tasks', task.id, { plannedEnd: new Date(end).toISOString() });
+}
+
+export async function loadTask(id: string): Promise<Task | null> {
+  return selectOne<Task>('tasks', id);
+}
+
+// ---------- Événements récurrents ----------
+
+export type SeriesInput = Omit<EventSeries, 'id' | 'endDate'> & Partial<Pick<EventSeries, 'endDate'>>;
+
+export async function saveSeries(input: SeriesInput): Promise<string> {
+  const id = newId();
+  await upsert('eventSeries', { endDate: null, ...input, id });
+  await ensureOccurrences();
+  return id;
+}
+
+export async function loadSeries(id: string): Promise<EventSeries | null> {
+  return selectOne<EventSeries>('eventSeries', id);
+}
+
+/** Crée les occurrences manquantes des prochaines semaines. Sans effet si tout existe déjà. */
+export const ensureOccurrences = (): Promise<void> => occurrenceQueue(createMissingOccurrences);
+
+const occurrenceQueue = serialQueue(); // jamais deux calculs à la fois
+
+async function createMissingOccurrences(): Promise<void> {
+  const today = localDateKey(new Date());
+  for (const s of await select<EventSeries>('eventSeries')) {
+    const known = await occurrenceIds(s.id);
+    await insertDerived('tasks', missingOccurrences(s, known, addDays(today, -OCCURRENCE_HORIZON_DAYS), addDays(today, OCCURRENCE_HORIZON_DAYS)) as (Task & Record<string, unknown>)[]);
+  }
+}
+
+/** Écritures qui arrêtent une série à partir de `from` (inclus), sans toucher à ce qui est passé, commencé ou terminé. */
+async function stopChanges(series: EventSeries, from: ISODate) {
+  const rows = await select<Task>('tasks', "series_id = ? AND occurrence_date >= ? AND status = 'todo'", [series.id, from]);
+  return {
+    // La date de fin empêche de recréer les occurrences supprimées.
+    upserts: [{ key: 'eventSeries' as const, obj: { id: series.id, endDate: addDays(from, -1) } }],
+    deletes: rows.map((t) => ({ key: 'tasks' as const, id: t.id })),
+  };
+}
+
+export async function stopSeries(series: EventSeries, from: ISODate): Promise<void> {
+  await writeAll(await stopChanges(series, from));
+}
+
+/** Remplace une série à partir de `from` : l'ancienne s'arrête et la nouvelle commence, en une seule écriture. */
+export async function replaceSeries(series: EventSeries, from: ISODate, input: SeriesInput): Promise<void> {
+  const stop = await stopChanges(series, from);
+  await writeAll({ ...stop, upserts: [...stop.upserts, { key: 'eventSeries', obj: { endDate: null, ...input, id: newId() } }] });
+  await ensureOccurrences();
+}
+
+/** Transforme une tâche ponctuelle en série (la tâche est remplacée par la première occurrence). */
+export async function convertToSeries(taskId: string, input: SeriesInput): Promise<void> {
+  await writeAll({ upserts: [{ key: 'eventSeries', obj: { endDate: null, ...input, id: newId() } }], deletes: [{ key: 'tasks', id: taskId }] });
+  await ensureOccurrences();
 }
 
 // ---------- Habitudes ----------

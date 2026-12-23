@@ -85,12 +85,14 @@ Principe : **l'appareil fait foi**. Toute lecture et toute écriture passent par
 
 ## 5. Notifications
 
-- Planifiées localement à partir des activités, habitudes et préférences, et recalculées à chaque changement du planning (au plus 64 notifications en attente sur iOS : on planifie une fenêtre glissante de 48 h).
-- **Heures silencieuses** : aucune notification n'est planifiée dans la plage choisie.
-- **Plafond quotidien** (8 par défaut) et regroupement : deux rappels à moins de 15 min d'écart sont fusionnés.
+- Planifiées localement et réalignées à chaque changement ou retour dans l'app (seules les différences sont replanifiées).
+- **Rappels choisis** (événements, habitudes) : 14 jours à l'avance, toujours émis à l'heure demandée. iOS n'accepte que 64 notifications en attente : on garde les 58 plus proches.
+- **Invitations automatiques** (préparation du matin, bilan du soir) : 48 h, heures silencieuses, plafond quotidien, fusion à moins de 15 min.
+- **Boutons** : Commencer, +5, +15 au début ; Terminé, Prolonger, Replanifier à la fin (trois au plus sur Android). Ils ouvrent l'app, seule façon fiable de les traiter quand elle est fermée. Un horaire fixe n'est jamais déplacé.
 - Types : début d'activité (X min avant), session focus, rappel d'habitude, préparation du matin, Daily Review du soir.
 
 ## 6. Ce que l'app ne prétend pas faire
 
-- Elle **ne bloque pas** les autres applications. Pendant le Deep Work, elle masque sa propre navigation, coupe ses propres notifications et invite l'utilisateur à activer le mode Concentration du système (lien vers les réglages). Les API de blocage (Screen Time / Family Controls sur iOS, accès Usage sur Android) demandent des autorisations spéciales : elles sont envisageables plus tard, comme évolution facultative.
+- **Android (APK)** : `modules/lifeos-guard` observe l'application au premier plan (accès aux données d'utilisation) et affiche un écran de rappel par-dessus celles que l'utilisateur a choisies. Téléphone, SMS, réglages et écran d'accueil ne sont jamais limités. Le même module lit les annonces vocales app fermée. Règles et réglages restent sur l'appareil (`local_kv`).
+- **Expo Go et iOS** : aucune application n'est bloquée et la voix ne parle que lorsque l'app est ouverte. Pendant le Deep Work, l'app masque sa propre navigation, coupe ses propres notifications et invite l'utilisateur à activer le mode Concentration du système (lien vers les réglages). Les API de blocage (Screen Time / Family Controls sur iOS, accès Usage sur Android) demandent des autorisations spéciales : elles sont envisageables plus tard, comme évolution facultative.
 - Le minuteur focus en arrière-plan repose sur des horodatages (début, pauses) et non sur un minuteur qui tourne en continu : il reste juste même si le système suspend l'app.

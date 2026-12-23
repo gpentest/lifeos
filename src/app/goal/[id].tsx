@@ -4,7 +4,8 @@ import { useState } from 'react';
 import { Alert, View } from 'react-native';
 
 import { addMilestone, deleteGoal, deleteMilestone, saveGoal, setGoalStatus, toggleMilestone, useAllData } from '@/data/store';
-import { dayKeyOf } from '@/domain/dates';
+import { isFutureOccurrence } from '@/domain/recurrence';
+import { dayKeyOf, localDateKey } from '@/domain/dates';
 import { goalProgress } from '@/domain/goals';
 import type { Goal, GoalHorizon, Priority, Task } from '@/domain/types';
 import { CompleteTaskSheet, TaskRow } from '@/features/tasks';
@@ -46,7 +47,7 @@ export default function GoalScreen() {
   if (editing || !goal) return <GoalForm goalId={goal?.id} onDone={(gid) => (isNew ? router.replace(`/goal/${gid}`) : setEditing(false))} />;
 
   const ms = data.milestones.filter((m) => m.goalId === goal.id).sort((a, b) => a.position - b.position);
-  const tasks = data.tasks.filter((t) => t.goalId === goal.id);
+  const tasks = data.tasks.filter((t) => t.goalId === goal.id && !isFutureOccurrence(t, localDateKey(new Date())));
   const p = goalProgress(goal, data.milestones, data.tasks);
   const catById = new Map(data.categories.map((c) => [c.id, c]));
   const day = dayKeyOf(new Date());

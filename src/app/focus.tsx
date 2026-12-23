@@ -2,7 +2,7 @@ import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import { Pause, Play, Square, X } from 'lucide-react-native';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, Switch, View } from 'react-native';
+import { AppState, Pressable, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { saveFocusSession, useAllData } from '@/data/store';
@@ -25,7 +25,7 @@ import {
 import { focusMinutes } from '@/domain/stats';
 import type { FocusMode } from '@/domain/types';
 import { scheduleFocusEnd, setSuppressed } from '@/notifications/scheduler';
-import { Button, Card, Chip, Field, IconButton, Row, SectionTitle, T } from '@/ui/components';
+import { AppSwitch, Button, Card, Chip, Field, IconButton, Row, SectionTitle, T } from '@/ui/components';
 import { space, useTheme } from '@/ui/theme';
 
 const KEY = 'activeFocus';
@@ -143,7 +143,7 @@ export default function FocusScreen() {
       <SafeAreaView style={{ flex: 1, backgroundColor: state.deepWork ? '#050507' : c.bg, padding: space.xl, justifyContent: 'space-between' }}>
         <View style={{ gap: space.sm }}>
           <T center muted size="sm" color={state.deepWork ? '#9A9AA6' : undefined}>
-            {onBreak ? 'PAUSE' : state.deepWork ? 'DEEP WORK' : state.mode === 'pomodoro' ? `POMODORO · cycle ${state.cycles + 1}` : 'FOCUS'}
+            {onBreak ? 'Pause' : state.deepWork ? 'Deep Work' : state.mode === 'pomodoro' ? `Pomodoro · cycle ${state.cycles + 1}` : 'Focus'}
           </T>
           <T center size="lg" weight="600" color={state.deepWork ? '#F2F2F5' : undefined}>
             {task?.title ?? 'Session libre'}
@@ -155,7 +155,7 @@ export default function FocusScreen() {
           ) : null}
         </View>
         <View style={{ alignItems: 'center', gap: space.sm }}>
-          <T size="xxl" weight="700" tabular color={state.deepWork ? '#F2F2F5' : undefined} style={{ fontSize: 76 }}>
+          <T size="xxl" weight="700" tabular color={state.deepWork ? '#F2F2F5' : undefined} style={{ fontSize: 84, lineHeight: 96, letterSpacing: -3 }}>
             {mmss(rem ?? focused)}
           </T>
           <T muted color={state.deepWork ? '#9A9AA6' : undefined}>
@@ -183,7 +183,7 @@ export default function FocusScreen() {
             <Button variant="ghost" label="Réduire (la session continue)" onPress={() => router.back()} />
           ) : (
             <T size="xs" center color="#6B6B76">
-              Les notifications de LIFEOS sont coupées pendant le Deep Work. Pour les autres apps, active le mode Concentration de ton téléphone.
+              Les notifications de LIFEOS sont coupées pendant le Deep Work. Pour les autres applications, règle la limite dans Discipline, « Distractions », ou active le mode Concentration de ton téléphone.
             </T>
           )}
         </View>
@@ -217,7 +217,7 @@ export default function FocusScreen() {
           <Row>
             <View style={{ flex: 1 }}>
               <T size="xs" muted>
-                AUJOURD’HUI
+                Aujourd’hui
               </T>
               <T weight="700" size="lg">
                 {formatDuration(todayMin)}
@@ -225,7 +225,7 @@ export default function FocusScreen() {
             </View>
             <View style={{ flex: 1 }}>
               <T size="xs" muted>
-                7 DERNIERS JOURS
+                7 derniers jours
               </T>
               <T weight="700" size="lg">
                 {formatDuration(weekMin)}
@@ -257,7 +257,7 @@ export default function FocusScreen() {
                   Écran épuré, notifications de l’app coupées
                 </T>
               </View>
-              <Switch value={deepWork} onValueChange={setDeepWork} />
+              <AppSwitch label="Mode Deep Work" value={deepWork} onChange={setDeepWork} />
             </Row>
           </Pressable>
         ) : null}

@@ -4,8 +4,9 @@ import { useState } from 'react';
 import { Alert, Linking, View } from 'react-native';
 
 import { addResource, deleteProject, deleteResource, loadResources, saveProject, setProjectStatus, useAllData } from '@/data/store';
+import { isFutureOccurrence } from '@/domain/recurrence';
 import { useLive } from '@/db/live';
-import { dayKeyOf } from '@/domain/dates';
+import { dayKeyOf, localDateKey } from '@/domain/dates';
 import { projectProgress } from '@/domain/goals';
 import type { AllData } from '@/domain/aggregate';
 import type { Priority, Project, Task } from '@/domain/types';
@@ -31,7 +32,7 @@ export default function ProjectScreen() {
   if (!isNew && !project) return <Screen><T muted>Ce projet n’existe plus.</T></Screen>;
   if (editing || !project) return <ProjectForm projectId={project?.id} onDone={(pid) => (isNew ? router.replace(`/project/${pid}`) : setEditing(false))} />;
 
-  const tasks = data.tasks.filter((t) => t.projectId === project.id);
+  const tasks = data.tasks.filter((t) => t.projectId === project.id && !isFutureOccurrence(t, localDateKey(new Date())));
   const prog = projectProgress(project.id, data.tasks);
   const catById = new Map(data.categories.map((c) => [c.id, c]));
   const day = dayKeyOf(new Date());

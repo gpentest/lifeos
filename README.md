@@ -16,6 +16,21 @@ Application mobile (iOS / Android) qui sert de système personnel : planning, ha
 | 6 | Tests complets et corrections | Stratégie définie (`docs/06-testing.md`) |
 | 7 | Optimisation et publication (EAS Build) | — |
 
+## LIFEOS V2 (en cours)
+
+| Étape | Contenu | État |
+|---|---|---|
+| 1 | Schéma SQLite 2 (migration additive avec copie préalable), `supabase/migrations/0002_v2_events.sql` | Fait |
+| 2 | Palette bleu nuit, onglets Accueil · Planning · Assistant · Discipline · Profil | Fait |
+| 3 | Événements récurrents, saisie en français, rappels multiples, boutons dans les notifications, temps libre | Codé ; notifications à valider sur téléphone |
+| 4 | Voix, sommeil, prières | Voix codée (Expo Go : app ouverte ; APK Android : app fermée), à valider sur téléphone. Sommeil et prières à faire |
+| 5 | Contrôle des distractions (module Android) | Codé dans `modules/lifeos-guard`, à valider sur téléphone avec un APK. Absent d'Expo Go et d'iOS, l'app le signale |
+| 6 à 8 | IA facultative, bilans et confidentialité, validation et APK | À faire |
+
+**Si la synchronisation est utilisée** : exécuter `supabase/migrations/0002_v2_events.sql` dans le SQL Editor avant d'installer la V2. Sans elle, la synchronisation s'arrête avec une erreur ; les données restent sur l'appareil et partent dès que la migration est faite.
+
+Fonctionnement des récurrences : une ligne `event_series` décrit la règle ; ses occurrences des 60 prochains jours sont de vraies lignes `tasks`, d'identifiant déterministe. Elles ne sont synchronisées qu'une fois modifiées.
+
 ## Lancer l'app
 
 ```bash

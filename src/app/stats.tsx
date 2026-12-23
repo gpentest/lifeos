@@ -93,23 +93,23 @@ export default function Stats() {
       />
       <Row style={{ justifyContent: 'space-between' }}>
         <IconButton icon={ChevronLeft} label="Période précédente" onPress={() => setOffset(offset - 1)} />
-        <T weight="600" style={{ textTransform: 'capitalize' }}>
-          {range.label}
+        <T weight="600">
+          {range.label.charAt(0).toUpperCase() + range.label.slice(1)}
         </T>
         <IconButton icon={ChevronRight} label="Période suivante" onPress={() => offset < 0 && setOffset(offset + 1)} color={offset < 0 ? undefined : c.border} />
       </Row>
 
       {/* Bilan de la semaine (dernière semaine complète) */}
       {period === 'week' && offset === 0 && (view.lw.productiveMin > 0 || view.lw.tasks.total > 0) ? (
-        <Card style={{ backgroundColor: c.accentSoft, borderColor: c.accentSoft }}>
-          <T size="sm" weight="700">
-            BILAN DE LA SEMAINE DERNIÈRE
+        <Card style={{ backgroundColor: c.accentSoft }}>
+          <T weight="600">
+            Bilan de la semaine dernière
           </T>
-          <T size="sm">• {formatDuration(view.lw.productiveMin)} productives</T>
-          <T size="sm">• {formatDuration(view.lw.learningMin)} d’apprentissage</T>
-          <T size="sm">• {view.lw.sportSessions} séance{view.lw.sportSessions > 1 ? 's' : ''} de sport</T>
-          {view.lw.priorityTasks.rate != null ? <T size="sm">• {pct(view.lw.priorityTasks.rate)} des tâches prioritaires terminées</T> : null}
-          {view.lw.habitsTracked ? <T size="sm">• {view.lw.habitsRegular} habitude{view.lw.habitsRegular > 1 ? 's' : ''} sur {view.lw.habitsTracked} suivie{view.lw.habitsRegular > 1 ? 's' : ''} régulièrement</T> : null}
+          <T size="sm">{formatDuration(view.lw.productiveMin)} productives</T>
+          <T size="sm">{formatDuration(view.lw.learningMin)} d’apprentissage</T>
+          <T size="sm">{view.lw.sportSessions} séance{view.lw.sportSessions > 1 ? 's' : ''} de sport</T>
+          {view.lw.priorityTasks.rate != null ? <T size="sm">{pct(view.lw.priorityTasks.rate)} des tâches prioritaires terminées</T> : null}
+          {view.lw.habitsTracked ? <T size="sm">{view.lw.habitsRegular} habitude{view.lw.habitsRegular > 1 ? 's' : ''} sur {view.lw.habitsTracked} suivie{view.lw.habitsRegular > 1 ? 's' : ''} régulièrement</T> : null}
           {view.insights.strengths.length ? (
             <>
               <T size="sm" weight="600" style={{ marginTop: space.sm }}>
@@ -117,7 +117,7 @@ export default function Stats() {
               </T>
               {view.insights.strengths.map((s) => (
                 <T key={s} size="sm">
-                  ✓ {s}
+                  {s}
                 </T>
               ))}
             </>
@@ -129,7 +129,7 @@ export default function Stats() {
               </T>
               {view.insights.improvements.map((s) => (
                 <T key={s} size="sm">
-                  → {s}
+                  {s}
                 </T>
               ))}
             </>
@@ -142,15 +142,15 @@ export default function Stats() {
       ) : (
         <>
           <Card>
-            <Row>
+            <Row style={{ alignItems: 'flex-start' }}>
               <Stat label="Temps productif" value={formatDuration(summary.productiveMin)} />
               <Stat label="Concentration" value={formatDuration(summary.focusMin)} />
               <Stat label="Discipline moy." value={summary.avgScore == null ? '—' : `${summary.avgScore} %`} hint={summary.daysWithScore ? `${summary.daysWithScore} j mesurés` : undefined} />
             </Row>
-            <Row>
+            <Row style={{ alignItems: 'flex-start' }}>
               <Stat label="Tâches faites" value={pct(summary.tasks.rate)} hint={`${summary.tasks.done}/${summary.tasks.total}`} />
               <Stat label="Prioritaires" value={pct(summary.priorityTasks.rate)} hint={`${summary.priorityTasks.done}/${summary.priorityTasks.total}`} />
-              <Stat label="Habitudes régulières" value={summary.habitsTracked ? `${summary.habitsRegular}/${summary.habitsTracked}` : '—'} hint="≥ 70 %" />
+              <Stat label="Habitudes" value={summary.habitsTracked ? `${summary.habitsRegular}/${summary.habitsTracked}` : '—'} hint="régulières" />
             </Row>
           </Card>
 

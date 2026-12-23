@@ -1,8 +1,9 @@
 import { File, Paths } from 'expo-file-system';
+import { router } from 'expo-router';
 import * as Sharing from 'expo-sharing';
-import { Download, LogOut, RefreshCw, Trash2 } from 'lucide-react-native';
+import { Award, ChartColumn, Download, LogOut, RefreshCw, ShieldCheck, Target, Trash2, Volume2 } from 'lucide-react-native';
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Platform, View } from 'react-native';
+import { Alert, AppState, Platform, View } from 'react-native';
 
 import { saveProfile, useAllData } from '@/data/store';
 import { exportAll, pendingSyncCount, setLocal, wipeLocalData } from '@/db/db';
@@ -10,10 +11,10 @@ import { useLive } from '@/db/live';
 import { progression, type AllData } from '@/domain/aggregate';
 import { dayKeyOf } from '@/domain/dates';
 import type { Profile } from '@/domain/types';
-import { getPermissionStatus, requestPermission, rescheduleAll } from '@/notifications/scheduler';
+import { getPermissionStatus, needsExactAlarmPermission, requestExactAlarms, requestPermission, rescheduleAll } from '@/notifications/scheduler';
 import { deleteAccount, signOutAndWipe, syncNow, useSyncStatus } from '@/sync/engine';
 import { isSupabaseConfigured, useAuth } from '@/sync/supabase';
-import { Button, Card, Chip, Field, Header, ProgressBar, Row, Screen, SectionTitle, T } from '@/ui/components';
+import { Button, Card, Chip, Field, Header, List, ListRow, ProgressBar, Row, Screen, SectionTitle, T, TextLink } from '@/ui/components';
 import { space, useTheme, useThemePref } from '@/ui/theme';
 
 const HM = /^([01]?\d|2[0-3]):([0-5]\d)$/;
@@ -33,10 +34,18 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
   const [form, setForm] = useState<Profile>(data.profile);
   const [perm, setPerm] = useState<'granted' | 'denied' | 'undetermined' | null>(null);
   const [scheduled, setScheduled] = useState<number | null>(null);
+  const [inexact, setInexact] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    void getPermissionStatus().then(setPerm);
+    const refresh = () => {
+      void getPermissionStatus().then(setPerm);
+      void needsExactAlarmPermission().then(setInexact);
+    };
+    refresh();
+    // l'autorisation se change dans les réglages du téléphone : on relit au retour
+    const sub = AppState.addEventListener('change', (st) => st === 'active' && refresh());
+    return () => sub.remove();
   }, []);
 
   const prog = useMemo(() => progression(data, dayKeyOf(new Date())), [data]);
@@ -83,12 +92,14 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
     ]);
 
   const earned = prog.badges.filter((b) => b.earned);
+  // obtenus d'abord, puis les plus proches
+  const badges = [...prog.badges].sort((a, b) => Number(b.earned) - Number(a.earned) || b.progress - a.progress);
+  const [allBadges, setAllBadges] = useState(false);
   const set = <K extends keyof Profile>(k: K, v: Profile[K]) => setForm({ ...form, [k]: v });
 
   return (
     <Screen>
       <Header title="Profil" />
-
       {/* Progression */}
       <Card>
         <Row style={{ justifyContent: 'space-between' }}>
@@ -105,15 +116,24 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
         </T>
       </Card>
 
-      <SectionTitle>Badges ({earned.length}/{prog.badges.length})</SectionTitle>
-      <Card>
-        {prog.badges.map((b) => (
+      <List>
+        <ListRow icon={Target} title="Objectifs et habitudes" onPress={() => router.push('/goals')} />
+        <ListRow icon={ChartColumn} title="Statistiques" onPress={() => router.push('/stats')} />
+        <ListRow icon={Volume2} title="Voix et sons" onPress={() => router.push('/voice')} />
+        <ListRow icon={ShieldCheck} title="Distractions" onPress={() => router.push('/distractions')} />
+      </List>
+
+      <SectionTitle right={badges.length > 3 ? <TextLink label={allBadges ? 'Réduire' : 'Tout voir'} onPress={() => setAllBadges(!allBadges)} /> : undefined}>
+        Badges, {earned.length} sur {prog.badges.length}
+      </SectionTitle>
+      <Card style={{ gap: space.lg }}>
+        {(allBadges ? badges : badges.slice(0, 3)).map((b) => (
           <View key={b.code} style={{ gap: 4, opacity: b.earned ? 1 : 0.75 }}>
             <Row style={{ justifyContent: 'space-between' }}>
-              <T weight="600">
-                {b.earned ? '🏅 ' : ''}
-                {b.title}
-              </T>
+              <Row gap={space.sm} style={{ flex: 1 }}>
+                {b.earned ? <Award size={18} color={c.warning} /> : null}
+                <T weight="600">{b.title}</T>
+              </Row>
               <T size="xs" muted>
                 {b.progressLabel}
               </T>
@@ -155,7 +175,7 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
           </T>
         ) : perm === 'granted' ? (
           <T size="sm" muted>
-            Autorisées{scheduled != null ? ` · ${scheduled} rappel${scheduled > 1 ? 's' : ''} planifié${scheduled > 1 ? 's' : ''} sur 48 h` : ''}.
+            Autorisées{scheduled != null ? ` · ${scheduled} rappel${scheduled > 1 ? 's' : ''} planifié${scheduled > 1 ? 's' : ''} à venir` : ''}.
           </T>
         ) : perm === 'denied' ? (
           <T size="sm" color={c.warning}>
@@ -164,6 +184,17 @@ function ProfileForm({ data, onWiped }: { data: AllData; onWiped: () => void }) 
         ) : (
           <Button small label="Autoriser les rappels" onPress={() => void requestPermission().then(async (ok) => { setPerm(ok ? 'granted' : 'denied'); if (ok) setScheduled(await rescheduleAll()); })} />
         )}
+        {perm === 'granted' && inexact ? (
+          <>
+            <T size="sm" color={c.warning}>
+              Android peut retarder tes rappels. Autorise « Alarmes et rappels » pour qu’ils arrivent à l’heure exacte.
+            </T>
+            <Button small variant="secondary" label="Autoriser les alarmes exactes" onPress={() => void requestExactAlarms()} />
+          </>
+        ) : null}
+        <T size="sm" muted>
+          Les réglages ci-dessous concernent les invitations automatiques (préparation du matin, bilan du soir). Les rappels que tu choisis sonnent toujours à l’heure prévue.
+        </T>
         <Row>
           <View style={{ flex: 1 }}>
             <Field label="Silence à partir de" value={form.quietStart ?? ''} onChangeText={(v) => set('quietStart', v || null)} error={errors.quietStart} placeholder="22:30" />

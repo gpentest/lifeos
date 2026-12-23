@@ -1,3 +1,5 @@
+import { localDateKey } from './dates';
+import { isFutureOccurrence } from './recurrence';
 import type { Goal, ISODate, Milestone, Task } from './types';
 
 export interface GoalProgress {
@@ -10,9 +12,9 @@ export interface GoalProgress {
 }
 
 /** Progression calculée : moyenne étapes / tâches liées. Jamais stockée, donc jamais fausse. */
-export function goalProgress(goal: Goal, milestones: Milestone[], tasks: Task[]): GoalProgress {
+export function goalProgress(goal: Goal, milestones: Milestone[], tasks: Task[], today: ISODate = localDateKey(new Date())): GoalProgress {
   const ms = milestones.filter((m) => m.goalId === goal.id);
-  const ts = tasks.filter((t) => t.goalId === goal.id && t.status !== 'skipped');
+  const ts = tasks.filter((t) => t.goalId === goal.id && t.status !== 'skipped' && !isFutureOccurrence(t, today));
   const mDone = ms.filter((m) => m.doneAt).length;
   const tDone = ts.filter((t) => t.status === 'done').length;
   const base = { milestonesDone: mDone, milestonesTotal: ms.length, tasksDone: tDone, tasksTotal: ts.length };
@@ -26,8 +28,8 @@ export function goalProgress(goal: Goal, milestones: Milestone[], tasks: Task[])
 }
 
 /** Progression d'un projet : tâches terminées / tâches (hors annulées). */
-export function projectProgress(projectId: string, tasks: Task[]): { value: number | null; done: number; total: number } {
-  const ts = tasks.filter((t) => t.projectId === projectId && t.status !== 'skipped');
+export function projectProgress(projectId: string, tasks: Task[], today: ISODate = localDateKey(new Date())): { value: number | null; done: number; total: number } {
+  const ts = tasks.filter((t) => t.projectId === projectId && t.status !== 'skipped' && !isFutureOccurrence(t, today));
   const done = ts.filter((t) => t.status === 'done').length;
   return { value: ts.length ? done / ts.length : null, done, total: ts.length };
 }

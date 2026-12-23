@@ -11,6 +11,7 @@ export const SYNC_ORDER: TableKey[] = [
   'resources',
   'skills',
   'skillLogs',
+  'eventSeries',
   'tasks',
   'habits',
   'habitLogs',

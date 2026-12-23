@@ -24,6 +24,10 @@ export function task(p: Partial<Task> = {}): Task {
     top3Date: null,
     isFixed: false,
     remindBeforeMin: null,
+    reminders: null,
+    seriesId: null,
+    occurrenceDate: null,
+    postponeCount: null,
     ...p,
   };
 }

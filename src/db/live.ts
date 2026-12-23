@@ -17,19 +17,27 @@ export function useLive<T>(tables: string[], fn: () => Promise<T>, deps: unknown
 
   useEffect(() => {
     let alive = true;
-    let pending = false;
+    let running = false;
+    let dirty = false;
+    // Une seule lecture à la fois : les changements survenus entre-temps donnent lieu à UNE relecture finale.
     const run = async () => {
-      if (pending) return;
-      pending = true;
-      // regroupe les rafales de changements (transaction = plusieurs lignes)
-      await new Promise((r) => setTimeout(r, 16));
-      pending = false;
-      try {
-        const v = await fnRef.current();
-        if (alive) setValue(v);
-      } catch (e) {
-        console.warn('[useLive]', e);
+      if (running) {
+        dirty = true;
+        return;
       }
+      running = true;
+      do {
+        // regroupe les rafales de changements (transaction = plusieurs lignes)
+        await new Promise((r) => setTimeout(r, 16));
+        dirty = false;
+        try {
+          const v = await fnRef.current();
+          if (alive && !dirty) setValue(v);
+        } catch (e) {
+          console.warn('[useLive]', e);
+        }
+      } while (alive && dirty);
+      running = false;
     };
     void getDb().then(run);
     const watched = new Set(key.split(','));

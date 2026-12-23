@@ -1,6 +1,6 @@
-import { router } from 'expo-router';
-import { Moon, Plus, Sun, Timer } from 'lucide-react-native';
-import { useEffect, useMemo, useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { ChevronDown, ChevronUp, Moon, Sun, Timer } from 'lucide-react-native';
+import { useMemo, useState } from 'react';
 import { Pressable, View } from 'react-native';
 
 import { logHabit, startRecovery, useAllData } from '@/data/store';
@@ -9,27 +9,21 @@ import { useLive } from '@/db/live';
 import { dayScore } from '@/domain/aggregate';
 import { tasksOfDay } from '@/domain/discipline';
 import { dayKeyOf, formatClock, formatDuration } from '@/domain/dates';
+import { goalProgress } from '@/domain/goals';
 import { effectiveTarget, habitsForDay, shouldOfferRecovery } from '@/domain/habits';
 import { minutesByCategory } from '@/domain/stats';
 import type { Habit, Task } from '@/domain/types';
+import { currentFreeStatus, DayRibbon, nowSentence, PostponedCard, ScoreDetail, useNow } from '@/features/day';
 import { CompleteTaskSheet, TaskRow } from '@/features/tasks';
-import { Button, Card, Chip, EmptyState, Field, ProgressRing, Row, Screen, SectionTitle, Sheet, Stat, T, dash, pct } from '@/ui/components';
+import { AddButton, Button, Card, CheckCircle, Chip, Divider, EmptyState, Field, Header, List, ListRow, ProgressBar, ProgressRing, Row, Screen, SectionTitle, Sheet, Stat, T, TextLink, dash, pct } from '@/ui/components';
 import { space, useTheme } from '@/ui/theme';
-
-function useNow(intervalMs = 30_000) {
-  const [now, setNow] = useState(() => new Date());
-  useEffect(() => {
-    const id = setInterval(() => setNow(new Date()), intervalMs);
-    return () => clearInterval(id);
-  }, [intervalMs]);
-  return now;
-}
 
 const greeting = (h: number) => (h < 5 ? 'Bonne nuit' : h < 12 ? 'Bonjour' : h < 18 ? 'Bon après-midi' : 'Bonsoir');
 
 export default function Dashboard() {
   const { c } = useTheme();
   const data = useAllData();
+  const { complete } = useLocalSearchParams<{ complete?: string }>(); // bouton « Terminé » d'une notification
   const activeFocus = useLive(['local_kv'], () => getLocal('activeFocus'));
   const now = useNow();
   const day = dayKeyOf(now);
@@ -46,12 +40,12 @@ export default function Dashboard() {
     const top3 = tasks.filter((t) => t.top3Date === day);
     const byCat = minutesByCategory(data.tasks, data.focusSessions, day, day);
     const catByName = (re: RegExp) => data.categories.filter((cat) => re.test(cat.name)).reduce((s, cat) => s + (byCat.get(cat.id) ?? 0), 0);
-    const time = {
-      work: catByName(/travail|administration/i),
-      study: catByName(/études|développement|cyber|lecture/i),
-      sport: catByName(/sport/i),
-      rest: catByName(/repos/i),
-    };
+    const time = [
+      { label: 'Travail', min: catByName(/travail|administration/i) },
+      { label: 'Études', min: catByName(/études|développement|cyber|lecture/i) },
+      { label: 'Sport', min: catByName(/sport/i) },
+      { label: 'Repos', min: catByName(/repos/i) },
+    ];
     const habits = habitsForDay(data.habits, data.habitLogs, day);
     const recovery = data.habits.filter((h) => shouldOfferRecovery(h, data.habitLogs, day));
     const next = tasks.find((t) => t.status !== 'done' && t.plannedStart && new Date(t.plannedStart) > now);
@@ -65,155 +59,122 @@ export default function Dashboard() {
   const h = now.getHours();
   const { score } = view;
 
+  const current = nowSentence(data, now, !!activeFocus);
+  const currentTaskId = currentFreeStatus(data, now, false).taskId;
+  const rest = view.tasks.filter((t) => t.top3Date !== day);
+  const measured = view.time.filter((x) => x.min > 0);
+
   return (
     <Screen>
-      <View>
-        <T muted size="sm">
-          {now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })} · {formatClock(now)}
-        </T>
-        <T size="xl" weight="700">
-          {greeting(h)}
-          {data.profile.displayName ? `, ${data.profile.displayName}` : ''}
-        </T>
-      </View>
+      <Header
+        subtitle={now.toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' }).replace(/^./, (x) => x.toUpperCase())}
+        title={`${greeting(h)}${data.profile.displayName ? `, ${data.profile.displayName}` : ''}`}
+        right={<AddButton label="Nouvelle tâche" onPress={() => router.push(`/task/new?day=${day}`)} />}
+      />
 
-      {activeFocus ? (
-        <Card onPress={() => router.push('/focus')} style={{ borderColor: c.accent }}>
-          <Row>
-            <Timer color={c.accent} size={22} />
+      {/* Maintenant */}
+      <Card style={{ gap: space.lg }}>
+        <View>
+          <T size="xl" weight="700" numberOfLines={2}>
+            {current.title}
+          </T>
+          <T muted>{current.detail}</T>
+        </View>
+        <DayRibbon data={data} tasks={view.tasks} now={now} />
+        {view.next ? (
+          <Pressable accessibilityRole="button" onPress={() => router.push(`/task/${view.next!.id}`)} style={{ minHeight: 44, flexDirection: 'row', alignItems: 'center', gap: space.md }}>
+            <View style={{ width: 4, alignSelf: 'stretch', borderRadius: 2, backgroundColor: catById.get(view.next.categoryId ?? '')?.color ?? c.accent }} />
             <View style={{ flex: 1 }}>
-              <T weight="600">Session focus en cours</T>
               <T size="sm" muted>
-                Toucher pour la reprendre ou la terminer.
+                Ensuite, dans {formatDuration((new Date(view.next.plannedStart!).getTime() - now.getTime()) / 60000)}
+              </T>
+              <T weight="600" numberOfLines={1}>
+                {view.next.title}
               </T>
             </View>
-          </Row>
-        </Card>
-      ) : null}
+            <T weight="600" tabular>
+              {formatClock(new Date(view.next.plannedStart!))}
+            </T>
+          </Pressable>
+        ) : null}
+        <Button icon={Timer} label={activeFocus ? 'Reprendre la session' : 'Se concentrer'} onPress={() => router.push(currentTaskId && !activeFocus ? `/focus?taskId=${currentTaskId}` : '/focus')} />
+      </Card>
 
-      {/* Préparation du matin / Daily Review selon l'heure */}
+      {/* Invitations selon l'heure */}
       {h < 12 && !view.review?.morningDoneAt ? (
-        <Card onPress={() => router.push('/review?mode=morning')} style={{ backgroundColor: c.accentSoft, borderColor: c.accentSoft }}>
-          <Row>
-            <Sun color={c.accent} size={22} />
-            <View style={{ flex: 1 }}>
-              <T weight="600">Prépare ta journée</T>
-              <T size="sm" muted>
-                Objectifs, planning et tes 3 priorités : 2 minutes.
-              </T>
-            </View>
-          </Row>
-        </Card>
+        <List>
+          <ListRow icon={Sun} tone={c.warning} title="Prépare ta journée" subtitle="Objectifs, planning et 3 priorités, en 2 minutes" onPress={() => router.push('/review?mode=morning')} />
+        </List>
       ) : null}
       {h >= 19 && !view.review?.eveningDoneAt ? (
-        <Card onPress={() => router.push('/review')} style={{ backgroundColor: c.accentSoft, borderColor: c.accentSoft }}>
-          <Row>
-            <Moon color={c.accent} size={22} />
-            <View style={{ flex: 1 }}>
-              <T weight="600">Daily Review</T>
-              <T size="sm" muted>
-                Fais le bilan et prépare demain.
-              </T>
-            </View>
-          </Row>
-        </Card>
+        <List>
+          <ListRow icon={Moon} tone={c.assistant} title="Bilan du soir" subtitle="Fais le point et prépare demain" onPress={() => router.push('/review')} />
+        </List>
       ) : null}
+      <PostponedCard data={data} />
 
       {/* Discipline du jour */}
       <Card onPress={() => setShowDetail((v) => !v)}>
         <Row gap={space.lg}>
-          <ProgressRing value={score.score == null ? null : score.score / 100} size={112} stroke={11}>
-            <T size="xl" weight="700" tabular>
-              {dash(score.score, (n) => `${n}`)}
-            </T>
-            <T size="xs" muted>
-              {score.score == null ? 'pas encore' : '%'}
+          <ProgressRing value={score.score == null ? null : score.score / 100} size={76} stroke={7}>
+            <T size="lg" weight="700" tabular>
+              {dash(score.score)}
             </T>
           </ProgressRing>
-          <View style={{ flex: 1, gap: 4 }}>
-            <T size="sm" weight="600" muted>
-              DISCIPLINE DU JOUR
-            </T>
-            <T size="sm">
-              {score.commitments.total ? `${score.commitments.done} tâche${score.commitments.done > 1 ? 's' : ''} sur ${score.commitments.total}` : 'Aucune tâche prévue'}
-            </T>
-            <T size="sm">{score.habits.total ? `${score.habits.done} habitude${score.habits.done > 1 ? 's' : ''} sur ${score.habits.total}` : 'Aucune habitude prévue'}</T>
+          <View style={{ flex: 1, gap: 2 }}>
+            <T weight="600">Discipline du jour</T>
             {score.score == null ? (
-              <T size="xs" muted>
-                Le score apparaît dès qu’une tâche ou une habitude est prévue aujourd’hui.
+              <T size="sm" muted>
+                Le score apparaît dès qu’une tâche ou une habitude est prévue.
               </T>
             ) : (
-              <T size="xs" muted>
-                Toucher pour le détail
+              <T size="sm" muted>
+                {[
+                  score.commitments.total ? `${score.commitments.done} tâche${score.commitments.done > 1 ? 's' : ''} sur ${score.commitments.total}` : null,
+                  score.habits.total ? `${score.habits.done} habitude${score.habits.done > 1 ? 's' : ''} sur ${score.habits.total}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(', ')}
               </T>
             )}
           </View>
+          {score.score != null ? showDetail ? <ChevronUp size={18} color={c.textMuted} /> : <ChevronDown size={18} color={c.textMuted} /> : null}
         </Row>
-        {showDetail && score.score != null ? (
-          <View style={{ gap: 4 }}>
-            {(
-              [
-                ['Engagements (40)', score.commitments],
-                ['Habitudes (30)', score.habits],
-                ['Respect du plan (15)', score.adherence],
-                ['Équilibre (15)', score.balance],
-              ] as const
-            ).map(([label, comp]) => (
-              <Row key={label} style={{ justifyContent: 'space-between' }}>
-                <T size="sm" muted>
-                  {label}
-                </T>
-                <T size="sm" weight="600" tabular>
-                  {comp.value == null ? 'non mesuré' : pct(comp.value)}
-                </T>
-              </Row>
-            ))}
-          </View>
-        ) : null}
+        {showDetail && score.score != null ? <ScoreDetail score={score} /> : null}
       </Card>
 
-      {/* Priorités */}
-      <SectionTitle>Ta priorité aujourd’hui</SectionTitle>
-      <Card>
+      {/* Tâches : priorités d'abord */}
+      <SectionTitle right={<TextLink label="Planning" onPress={() => router.push('/(tabs)/planning')} />}>Tâches du jour</SectionTitle>
+      <Card style={{ gap: space.xs }}>
         {view.top3.length ? (
-          view.top3.map((t) => <TaskRow key={t.id} task={t} category={catById.get(t.categoryId ?? '')} day={day} onComplete={setCompleting} />)
-        ) : (
-          <EmptyState
-            title="Aucune priorité choisie"
-            text={view.tasks.length ? 'Touche l’étoile d’une tâche ci-dessous pour en faire une priorité (3 maximum conseillées).' : 'Ajoute les tâches importantes de ta journée.'}
-          />
-        )}
-        {view.top3.length > 3 ? (
-          <T size="xs" color={c.warning}>
-            Plus de 3 priorités : choisis l’essentiel pour rester réaliste.
+          <>
+            <T size="sm" weight="600" color={c.warning}>
+              {view.top3.length > 1 ? 'Tes priorités' : 'Ta priorité'}
+            </T>
+            {view.top3.map((t) => (
+              <TaskRow key={t.id} task={t} category={catById.get(t.categoryId ?? '')} day={day} onComplete={setCompleting} showTop3Toggle />
+            ))}
+            {view.top3.length > 3 ? (
+              <T size="xs" color={c.warning}>
+                Plus de 3 priorités : choisis l’essentiel pour rester réaliste.
+              </T>
+            ) : null}
+            {rest.length ? <Divider /> : null}
+          </>
+        ) : null}
+        {rest.map((t) => (
+          <TaskRow key={t.id} task={t} category={catById.get(t.categoryId ?? '')} day={day} onComplete={setCompleting} showTop3Toggle />
+        ))}
+        {!view.tasks.length ? <EmptyState title="Rien de prévu aujourd’hui" text="Ajoute une tâche, ou dicte ta journée à l’assistant." action={<Button small variant="secondary" label="Ajouter une tâche" onPress={() => router.push(`/task/new?day=${day}`)} />} /> : null}
+        {view.tasks.length && !view.top3.length ? (
+          <T size="xs" muted>
+            Touche l’étoile des tâches les plus importantes, 3 au maximum.
           </T>
         ) : null}
       </Card>
-
-      {/* Temps du jour */}
-      <Card>
-        <Row>
-          <Stat label="Travail" value={formatDuration(view.time.work)} />
-          <Stat label="Études" value={formatDuration(view.time.study)} />
-          <Stat label="Sport" value={formatDuration(view.time.sport)} />
-          <Stat label="Repos" value={formatDuration(view.time.rest)} />
-        </Row>
-        <T size="xs" muted>
-          Temps réel saisi à la fin des tâches et des sessions focus.
-        </T>
-      </Card>
-
-      {view.next ? (
-        <Card onPress={() => router.push(`/task/${view.next!.id}`)}>
-          <T size="xs" muted>
-            PROCHAINE ACTIVITÉ · dans {formatDuration((new Date(view.next.plannedStart!).getTime() - now.getTime()) / 60000)}
-          </T>
-          <T weight="600">{view.next.title}</T>
-        </Card>
-      ) : null}
 
       {/* Habitudes */}
-      <SectionTitle>Habitudes du jour</SectionTitle>
+      <SectionTitle>Habitudes</SectionTitle>
       {view.recovery.map((hb) => (
         <Card key={hb.id}>
           <T size="sm">
@@ -224,60 +185,80 @@ export default function Dashboard() {
       ))}
       <Card>
         {view.habits.length ? (
-          <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: space.sm }}>
-            {view.habits.map(({ habit, log, done }) => {
-              const target = effectiveTarget(habit, day);
-              const label = habit.unit ? `${habit.title} · ${log?.value ?? 0}/${target} ${habit.unit}` : habit.title;
-              return (
-                <Chip
-                  key={habit.id}
-                  label={done ? `✓ ${label}` : label}
-                  selected={done}
-                  color={catById.get(habit.categoryId ?? '')?.color ?? c.success}
-                  onPress={() => (habit.unit ? setQuantity(habit) : void logHabit(habit, day, done ? 0 : 1))}
-                />
-              );
-            })}
-          </View>
+          view.habits.map(({ habit, log, done }) => {
+            const target = effectiveTarget(habit, day);
+            const color = catById.get(habit.categoryId ?? '')?.color ?? c.success;
+            const toggle = () => (habit.unit ? setQuantity(habit) : void logHabit(habit, day, done ? 0 : 1));
+            return (
+              <Row key={habit.id} style={{ minHeight: 44 }}>
+                <CheckCircle checked={done} color={color} label={done ? `${habit.title}, fait` : `Valider ${habit.title}`} onToggle={toggle} />
+                <Pressable accessibilityRole="button" accessibilityLabel={habit.title} onPress={toggle} style={{ flex: 1, gap: 6 }}>
+                  <T weight="500">{habit.title}</T>
+                  {habit.unit && target ? <ProgressBar value={(log?.value ?? 0) / target} color={color} height={4} /> : null}
+                </Pressable>
+                {habit.unit ? (
+                  <T size="sm" muted tabular>
+                    {log?.value ?? 0} / {target} {habit.unit}
+                  </T>
+                ) : null}
+              </Row>
+            );
+          })
         ) : (
-          <EmptyState title="Aucune habitude pour aujourd’hui" action={<Button small variant="secondary" label="Créer une habitude" onPress={() => router.push('/habit/new')} />} />
+          <EmptyState title="Aucune habitude pour aujourd’hui" text="Commence par une seule, facile à tenir." action={<Button small variant="secondary" label="Créer une habitude" onPress={() => router.push('/habit/new')} />} />
         )}
       </Card>
 
-      {/* Tâches du jour */}
-      <SectionTitle right={<Pressable onPress={() => router.push('/(tabs)/planning')}><T size="sm" color={c.accent}>Planning</T></Pressable>}>
-        Tâches du jour
-      </SectionTitle>
-      <Card>
-        {view.tasks.length ? (
-          view.tasks.map((t) => <TaskRow key={t.id} task={t} category={catById.get(t.categoryId ?? '')} day={day} onComplete={setCompleting} showTop3Toggle />)
-        ) : (
-          <EmptyState title="Rien de prévu aujourd’hui" />
-        )}
-      </Card>
-
-      {view.goals.length ? (
+      {/* Temps réel du jour : affiché seulement s'il a été mesuré */}
+      {measured.length ? (
         <>
-          <SectionTitle>Objectifs prioritaires</SectionTitle>
+          <SectionTitle>Temps passé</SectionTitle>
           <Card>
-            {view.goals.map((g) => (
-              <Pressable key={g.id} onPress={() => router.push(`/goal/${g.id}`)}>
-                <T weight="500">{g.title}</T>
-                <T size="xs" muted>
-                  {g.deadline ? `Échéance ${new Date(g.deadline).toLocaleDateString('fr-FR')}` : 'Sans échéance'}
-                </T>
-              </Pressable>
-            ))}
+            <Row>
+              {measured.map((x) => (
+                <Stat key={x.label} label={x.label} value={formatDuration(x.min)} />
+              ))}
+            </Row>
           </Card>
         </>
       ) : null}
 
-      <Row>
-        <Button style={{ flex: 1 }} icon={Plus} label="Tâche" onPress={() => router.push(`/task/new?day=${day}`)} />
-        <Button style={{ flex: 1 }} variant="secondary" icon={Timer} label="Focus" onPress={() => router.push('/focus')} />
-      </Row>
+      <SectionTitle right={<TextLink label="Tout voir" onPress={() => router.push('/goals')} />}>Objectifs</SectionTitle>
+      {view.goals.length ? (
+        <Card style={{ gap: space.lg }}>
+          {view.goals.map((g) => {
+            const p = goalProgress(g, data.milestones, data.tasks);
+            return (
+              <Pressable key={g.id} accessibilityRole="button" onPress={() => router.push(`/goal/${g.id}`)} style={{ gap: 6 }}>
+                <Row style={{ justifyContent: 'space-between' }}>
+                  <T weight="500" style={{ flex: 1 }} numberOfLines={1}>
+                    {g.title}
+                  </T>
+                  <T size="sm" weight="600" tabular>
+                    {pct(p.value)}
+                  </T>
+                </Row>
+                <ProgressBar value={p.value} height={4} />
+                <T size="xs" muted>
+                  {g.deadline ? `Échéance ${new Date(g.deadline).toLocaleDateString('fr-FR')}` : 'Sans échéance'}
+                </T>
+              </Pressable>
+            );
+          })}
+        </Card>
+      ) : (
+        <Card>
+          <EmptyState title="Aucun objectif actif" text="Un objectif donne un sens à tes journées." action={<Button small variant="secondary" label="Créer un objectif" onPress={() => router.push('/goal/new')} />} />
+        </Card>
+      )}
 
-      <CompleteTaskSheet task={completing} onClose={() => setCompleting(null)} />
+      <CompleteTaskSheet
+        task={completing ?? data.tasks.find((t) => t.id === complete) ?? null}
+        onClose={() => {
+          setCompleting(null);
+          if (complete) router.setParams({ complete: undefined });
+        }}
+      />
       <HabitQuantitySheet habit={quantity} day={day} onClose={() => setQuantity(null)} current={data.habitLogs.find((l) => l.habitId === quantity?.id && l.date === day)?.value ?? 0} />
     </Screen>
   );

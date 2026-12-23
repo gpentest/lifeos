@@ -1,5 +1,5 @@
 import { router } from 'expo-router';
-import { ChevronLeft, ChevronRight, Plus, RotateCcw } from 'lucide-react-native';
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react-native';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { PanResponder, Pressable, ScrollView, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -12,7 +12,7 @@ import { addDays, dayKeyOf, daysInRange, formatClock, formatDuration, isoWeekday
 import { conflictsFor, dayCapacityMin, dayLoad, replanDay, type Block, type ReplanResult } from '@/domain/schedule';
 import type { Category, Task } from '@/domain/types';
 import { CompleteTaskSheet, taskToBlock, TaskRow } from '@/features/tasks';
-import { Button, Card, EmptyState, IconButton, ProgressBar, Row, Segmented, SectionTitle, Sheet, T } from '@/ui/components';
+import { Button, Card, EmptyState, Fab, IconButton, ProgressBar, Row, Segmented, SectionTitle, Sheet, T } from '@/ui/components';
 import { radius, space, useTheme } from '@/ui/theme';
 
 type Mode = 'day' | 'week' | 'month';
@@ -49,8 +49,8 @@ export default function Planning() {
         <Row style={{ justifyContent: 'space-between' }}>
           <IconButton icon={ChevronLeft} label="Précédent" onPress={() => shift(-1)} />
           <Pressable onPress={() => setDay(dayKeyOf(new Date()))} accessibilityRole="button" accessibilityLabel="Revenir à aujourd’hui">
-            <T weight="700" size="lg" center style={{ textTransform: 'capitalize' }}>
-              {title}
+            <T weight="700" size="lg" center>
+              {title.charAt(0).toUpperCase() + title.slice(1)}
             </T>
           </Pressable>
           <IconButton icon={ChevronRight} label="Suivant" onPress={() => shift(1)} />
@@ -68,13 +68,7 @@ export default function Planning() {
       {mode === 'day' ? <DayView data={data} day={day} onComplete={setCompleting} /> : null}
       {mode === 'week' ? <WeekView data={data} day={day} onPick={(d) => { setDay(d); setMode('day'); }} /> : null}
       {mode === 'month' ? <MonthView data={data} day={day} onPick={(d) => { setDay(d); setMode('day'); }} /> : null}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Nouvelle tâche"
-        onPress={() => router.push(`/task/new?day=${day}`)}
-        style={{ position: 'absolute', right: 20, bottom: 20, width: 56, height: 56, borderRadius: 28, backgroundColor: c.accent, alignItems: 'center', justifyContent: 'center', elevation: 4, shadowColor: '#000', shadowOpacity: 0.2, shadowRadius: 8, shadowOffset: { width: 0, height: 3 } }}>
-        <Plus color="#fff" size={26} />
-      </Pressable>
+      <Fab label="Nouvelle tâche" onPress={() => router.push(`/task/new?day=${day}`)} />
       <CompleteTaskSheet task={completing} onClose={() => setCompleting(null)} />
     </SafeAreaView>
   );
@@ -206,7 +200,9 @@ function DayView({ data, day, onComplete }: { data: AllData; day: string; onComp
           );
         })}
         {isToday && now >= gridStart.getTime() && now <= gridEnd.getTime() ? (
-          <View style={{ position: 'absolute', top: yOf(now), left: 40, right: 0, height: 2, backgroundColor: c.danger }} />
+          <View style={{ position: 'absolute', top: yOf(now), left: 40, right: 0, height: 2, backgroundColor: c.danger }}>
+            <View style={{ position: 'absolute', left: -2, top: -4, width: 10, height: 10, borderRadius: 5, backgroundColor: c.danger }} />
+          </View>
         ) : null}
         {planned.map((t) => (
           <DraggableBlock
@@ -344,7 +340,7 @@ function DraggableBlock({
   return (
     <View
       {...responder.panHandlers}
-      style={{ position: 'absolute', left: 48, right: 0, top: top + dy, height, zIndex: dragging ? 10 : 1 }}>
+      style={{ position: 'absolute', left: 48, right: 0, top: top + dy, height, zIndex: dragging ? 10 : 1, backgroundColor: c.bg, borderRadius: radius.button - 4 }}>
       <Pressable
         onPress={() => router.push(`/task/${task.id}`)}
         onLongPress={onStartDrag}
@@ -371,8 +367,8 @@ function DraggableBlock({
           opacity: dragging ? 0.9 : 1,
         }}>
         <T size="sm" weight="600" numberOfLines={1} style={{ textDecorationLine: task.status === 'done' ? 'line-through' : 'none' }}>
-          {task.isFixed ? '📌 ' : ''}
           {task.title}
+          {task.isFixed ? ' · fixe' : ''}
         </T>
         {height > 36 ? (
           <T size="xs" muted numberOfLines={1}>
@@ -417,7 +413,7 @@ function WeekView({ data, day, onPick }: { data: AllData; day: string; onPick: (
             </T>
             {tasks.slice(0, 4).map((t) => (
               <T key={t.id} size="sm" numberOfLines={1} muted={t.status === 'done'}>
-                {t.plannedStart ? formatClock(new Date(t.plannedStart)) + '  ' : '•  '}
+                {t.plannedStart ? formatClock(new Date(t.plannedStart)) + '  ' : '–  '}
                 {t.title}
               </T>
             ))}

@@ -45,3 +45,7 @@ export const XP = {
   goal: 100,
   project: 150,
 } as const;
+
+export const OCCURRENCE_HORIZON_DAYS = 60; // occurrences récurrentes créées à l'avance
+export const POSTPONE_REVIEW_THRESHOLD = 3; // reports à partir desquels on propose de revoir l'organisation
+export const FREE_SLOT_MIN = 10; // un trou plus court n'est pas compté comme du temps libre

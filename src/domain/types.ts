@@ -35,7 +35,44 @@ export interface Task {
   completedAt: ISODateTime | null;
   top3Date: ISODate | null;
   isFixed: boolean; // cours, rendez-vous : jamais déplacé automatiquement
-  remindBeforeMin: number | null;
+  remindBeforeMin: number | null; // V1 : un seul rappel. Remplacé par `reminders` ; lire via remindersOf()
+  reminders: Reminder[] | null; // null = jamais réglé en V2 (on se rabat sur remindBeforeMin)
+  seriesId: string | null; // occurrence d'un événement récurrent
+  occurrenceDate: ISODate | null;
+  postponeCount: number | null; // reports depuis la dernière planification volontaire
+}
+
+export interface Reminder {
+  anchor: 'start' | 'end';
+  offsetMin: number; // minutes AVANT l'ancre ; 0 = à l'heure
+  sound: boolean;
+  vibrate: boolean;
+  voice?: boolean; // absent = suit le réglage général de la voix
+  message?: string; // phrase personnalisée à prononcer
+}
+
+export type Recurrence =
+  | { frequency: 'daily'; interval: number }
+  | { frequency: 'weekly'; interval: number; daysOfWeek: number[] } // 1 = lundi … 7 = dimanche
+  | { frequency: 'monthly'; interval: number }; // même quantième que startDate (dernier jour si le mois est plus court)
+
+/** Modèle d'un événement récurrent. Ses occurrences sont de vraies tâches (voir domain/recurrence.ts). */
+export interface EventSeries {
+  id: string;
+  title: string;
+  notes: string;
+  categoryId: string | null;
+  goalId: string | null;
+  projectId: string | null;
+  skillId: string | null;
+  priority: Priority;
+  isFixed: boolean;
+  startTime: string; // 'HH:MM', heure locale
+  durationMin: number;
+  recurrence: Recurrence;
+  startDate: ISODate;
+  endDate: ISODate | null; // incluse
+  reminders: Reminder[];
 }
 
 export type HabitFrequency = 'daily' | 'weekly';

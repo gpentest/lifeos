@@ -3,21 +3,13 @@
 ## Direction artistique
 Sobre et dense, à la manière de Linear ou Notion, avec la clarté des anneaux d'Apple Fitness pour la progression. Une couleur d'accent, les couleurs de catégorie réservées aux données, beaucoup d'espace et des chiffres lisibles en un coup d'œil.
 
-## Design tokens (`src/ui/tokens.ts`)
+## Design tokens (`src/ui/theme.ts`, seule source des valeurs)
 
-| Token | Clair | Sombre |
-|---|---|---|
-| `bg` | #FAFAFA | #0B0B0F |
-| `surface` (cartes) | #FFFFFF | #16161D |
-| `surfaceMuted` | #F2F2F5 | #1E1E27 |
-| `border` | #E6E6EB | #2A2A35 |
-| `text` | #111114 | #F2F2F5 |
-| `textMuted` | #6B6B76 | #9A9AA6 |
-| `accent` | #5B5BD6 | #7C7CF0 |
-| `success` / `warning` / `danger` | #16A34A / #D97706 / #DC2626 | #22C55E / #F59E0B / #EF4444 |
-
-- **Rayons** : cartes 16, boutons 12, puces 999. **Espacements** : multiples de 4 (4, 8, 12, 16, 24, 32).
-- **Typographie** : Inter (via `expo-font`), échelle 12 / 14 / 16 / 20 / 28 / 40, chiffres tabulaires pour les minuteurs et les statistiques.
+- **Couleur** : fond bleu nuit (ou gris-bleu clair), une seule couleur d'action (bleu). Le reste de la couleur vient des données : catégories, vert (atteint), orange (à surveiller), rouge (restriction), violet (assistant). Pas de dégradé. Une bordure colorée signale un état, jamais une décoration.
+- **Rayons** : cartes 16, boutons 12, puces 10. **Espacements** : multiples de 4 (4, 8, 12, 16, 24, 32).
+- **Typographie** : Figtree (via `expo-font`, une famille par graisse), échelle 12 / 14 / 16 / 19 / 30 / 44, titres de section en casse normale, chiffres tabulaires pour les minuteurs et les statistiques.
+- **Accueil** : la première carte répond à « où en suis-je ? » avec une phrase, le fil de la journée (`DayRibbon` : du réveil au coucher, événements réels et heure actuelle) et l'événement suivant.
+- **Listes** : `List` + `ListRow` pour ouvrir un écran, `RadioRow` pour un choix unique.
 - **Icônes** : un seul jeu, Lucide (`lucide-react-native`), trait de 1,75.
 - **Couleurs des 10 catégories** : Études #3B82F6 · Travail #0EA5E9 · Dév. informatique #8B5CF6 · Cybersécurité #EF4444 · Projets perso #F59E0B · Sport #22C55E · Lecture #EC4899 · Vie perso #14B8A6 · Repos #94A3B8 · Administration #A16207. Chaque couleur est toujours accompagnée d'une icône et d'un libellé, jamais seule.
 - **Animations** : 150 à 250 ms, courbe ease-out, ressorts pour le glisser-déposer, retour haptique (`expo-haptics`) à la validation d'une tâche ou d'une habitude. `reduceMotion` respecté.
@@ -25,8 +17,8 @@ Sobre et dense, à la manière de Linear ou Notion, avec la clarté des anneaux 
 
 ## Navigation
 
-Barre inférieure (5 onglets) : **Accueil · Planning · Objectifs · Statistiques · Profil**.
-Un bouton « + » flottant sur Accueil et Planning ouvre une feuille de création rapide (tâche, habitude, session focus). Focus, Daily Review et Coach s'ouvrent en modales plein écran.
+Barre inférieure (5 onglets, V2) : **Accueil · Planning · Assistant · Discipline · Profil**. Objectifs et Statistiques s'ouvrent depuis Accueil, Discipline et Profil.
+Un bouton « + » (en-tête de l'Accueil, flottant sur Planning) ouvre une feuille de création rapide (tâche, habitude, session focus). Focus, Daily Review et Coach s'ouvrent en modales plein écran.
 
 ## Écrans
 

@@ -63,8 +63,8 @@ function GoalsList() {
                 <Card key={g.id} onPress={() => router.push(`/goal/${g.id}`)}>
                   <Row style={{ justifyContent: 'space-between' }}>
                     <T weight="600" style={{ flex: 1 }} numberOfLines={2}>
-                      {g.status === 'done' ? '✓ ' : ''}
                       {g.title}
+                      {g.status === 'done' ? ' · atteint' : ''}
                     </T>
                     <T weight="600" tabular>
                       {pct(p.value)}
@@ -109,8 +109,8 @@ function ProjectsList() {
           <Card key={p.id} onPress={() => router.push(`/project/${p.id}`)}>
             <Row style={{ justifyContent: 'space-between' }}>
               <T weight="600" style={{ flex: 1 }}>
-                {p.status === 'done' ? '✓ ' : ''}
                 {p.name}
+                {p.status === 'done' ? ' · terminé' : ''}
               </T>
               <T weight="600">{pct(prog.value)}</T>
             </Row>
@@ -144,7 +144,7 @@ function SkillsList() {
             <Row style={{ justifyContent: 'space-between' }}>
               <T weight="600">{s.name}</T>
               <T size="sm" muted>
-                niveau {s.currentLevel} → {s.targetLevel}
+                niveau {s.currentLevel} sur {s.targetLevel}
               </T>
             </Row>
             <ProgressBar value={s.targetLevel > 0 ? s.currentLevel / s.targetLevel : null} />
@@ -179,7 +179,7 @@ function HabitsList() {
                 {h.title}
               </T>
               <T size="sm" muted>
-                {st.current > 0 ? `🔥 ${st.current} ${st.unit === 'days' ? 'j' : 'sem.'}` : ''}
+                {st.current > 0 ? `série ${st.current} ${st.unit === 'days' ? 'j' : 'sem.'}` : ''}
               </T>
             </Row>
             {/* Calendrier de progression : 5 dernières semaines */}

@@ -26,6 +26,16 @@ export const TABLES = {
       plannedStart: c('planned_start'), plannedEnd: c('planned_end'), dueDate: c('due_date'), actualMin: c('actual_min', 'int'),
       status: c('status'), startedAt: c('started_at'), completedAt: c('completed_at'), top3Date: c('top3_date'),
       isFixed: c('is_fixed', 'bool'), remindBeforeMin: c('remind_before_min', 'int'),
+      reminders: c('reminders', 'json'), seriesId: c('series_id'), occurrenceDate: c('occurrence_date'), postponeCount: c('postpone_count', 'int'),
+    },
+  },
+  eventSeries: {
+    name: 'event_series',
+    columns: {
+      id: c('id'), title: c('title'), notes: c('notes'), categoryId: c('category_id'), goalId: c('goal_id'), projectId: c('project_id'),
+      skillId: c('skill_id'), priority: c('priority', 'int'), isFixed: c('is_fixed', 'bool'), startTime: c('start_time'),
+      durationMin: c('duration_min', 'int'), recurrence: c('recurrence', 'json'), startDate: c('start_date'), endDate: c('end_date'),
+      reminders: c('reminders', 'json'),
     },
   },
   habits: {

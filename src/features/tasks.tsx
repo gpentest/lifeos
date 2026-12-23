@@ -64,7 +64,6 @@ export function TaskRow({
             task.plannedStart ? formatClock(new Date(task.plannedStart)) : null,
             dur ? formatDuration(dur) : null,
             category?.name,
-            `P${task.priority}`,
             done && task.actualMin ? `réel ${formatDuration(task.actualMin)}` : null,
           ]
             .filter(Boolean)

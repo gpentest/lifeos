@@ -1,13 +1,13 @@
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
-import { Alert, Switch, View } from 'react-native';
+import { Alert, View } from 'react-native';
 
 import { SUGGESTED_HABITS } from '@/db/seed';
 import { deleteHabit, saveHabit, useAllData } from '@/data/store';
 import type { AllData } from '@/domain/aggregate';
 import type { Habit, HabitFrequency } from '@/domain/types';
-import { Button, Chip, Field, Row, Screen, SectionTitle, T } from '@/ui/components';
+import { AppSwitch, Button, Chip, Field, Row, Screen, SectionTitle, T } from '@/ui/components';
 import { space } from '@/ui/theme';
 
 const DAYS = ['L', 'M', 'M', 'J', 'V', 'S', 'D'];
@@ -111,7 +111,7 @@ function HabitForm({ data, existing }: { data: AllData; existing: Habit | null }
 
       <Row style={{ justifyContent: 'space-between' }}>
         <T>Objectif quantifiable</T>
-        <Switch value={quantified} onValueChange={setQuantified} />
+        <AppSwitch label="Mesurer une quantité" value={quantified} onChange={setQuantified} />
       </Row>
       {quantified ? (
         <Row>
@@ -141,7 +141,7 @@ function HabitForm({ data, existing }: { data: AllData; existing: Habit | null }
               Mettre en pause sans perdre l’historique
             </T>
           </View>
-          <Switch value={active} onValueChange={setActive} />
+          <AppSwitch label="Habitude active" value={active} onChange={setActive} />
         </Row>
       ) : null}
 

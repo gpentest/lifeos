@@ -14,8 +14,8 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
       <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
         <ScrollView contentContainerStyle={{ padding: space.xl, gap: space.lg, flexGrow: 1, justifyContent: 'center' }} keyboardShouldPersistTaps="handled">
           <View style={{ gap: space.xs, marginBottom: space.md }}>
-            <T size="xs" weight="700" color={c.accent} style={{ letterSpacing: 2 }}>
-              LIFEOS
+            <T weight="700" color={c.accent} style={{ marginBottom: space.xl }}>
+              LifeOS
             </T>
             <T size="xl" weight="700">
               {title}

@@ -1,6 +1,6 @@
 import type { Category } from '@/domain/types';
 
-// Les 10 catégories du cahier des charges, créées au premier lancement (modifiables ensuite).
+// Les 10 catégories de la V1, créées au premier lancement (modifiables ensuite).
 export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Études', color: '#3B82F6', icon: 'graduation-cap', kind: 'productive', position: 0 },
   { name: 'Travail', color: '#0EA5E9', icon: 'briefcase', kind: 'productive', position: 1 },
@@ -13,6 +13,20 @@ export const DEFAULT_CATEGORIES: Omit<Category, 'id'>[] = [
   { name: 'Repos', color: '#94A3B8', icon: 'moon', kind: 'rest', position: 8 },
   { name: 'Administration', color: '#A16207', icon: 'file-text', kind: 'productive', position: 9 },
 ];
+
+/** Catégories ajoutées en V2 (par migration pour les bases existantes). `suffix` : voir derivedCategoryId. */
+export const V2_CATEGORIES: (Omit<Category, 'id'> & { suffix: string })[] = [
+  { name: 'Prière', color: '#10B981', icon: 'hand-heart', kind: 'personal', position: 10, suffix: 'a001' },
+  { name: 'Sommeil', color: '#6366F1', icon: 'bed', kind: 'rest', position: 11, suffix: 'a002' },
+  { name: 'Rendez-vous', color: '#F43F5E', icon: 'calendar-check', kind: 'personal', position: 12, suffix: 'a003' },
+  { name: 'Temps libre', color: '#38BDF8', icon: 'coffee', kind: 'rest', position: 13, suffix: 'a004' },
+];
+
+/**
+ * Identifiant déduit d'une catégorie existante du compte : deux appareils du même compte
+ * qui migrent chacun de leur côté créent la même ligne, sans doublon après synchronisation.
+ */
+export const derivedCategoryId = (anchorId: string, suffix: string) => anchorId.slice(0, -4) + suffix;
 
 export const LEARNING_CATEGORY_NAMES = ['Études', 'Développement informatique', 'Cybersécurité'];
 export const SUGGESTED_SKILLS = [
